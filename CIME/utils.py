@@ -10,7 +10,6 @@ import fnmatch
 import glob
 import gzip
 import importlib
-import importlib.util
 import io
 import logging
 import os
@@ -23,9 +22,24 @@ import stat as statlib
 import string
 import sys
 import time
-import warnings
-from argparse import Action
 from contextlib import contextmanager
+
+# Temporary compatibility exports for downstream callers. New code should
+# import from CIME.core; retain these until downstream migration is reviewed.
+# pylint: disable=unused-import
+from CIME.core.argparse import deprecate_action
+from CIME.core.imports import import_from_file
+from CIME.core.exceptions import expect
+from CIME.core.logging import (
+    IndentFormatter,
+    _LessThanFilter,
+    configure_logging,
+    get_logging_options,
+    set_logger_indent,
+    setup_standard_logging_options,
+)
+
+# pylint: enable=unused-import
 
 # Return this error code if the scripts worked but tests failed
 TESTS_FAILED_ERR_CODE = 100
@@ -36,28 +50,6 @@ logger = logging.getLogger(__name__)
 GLOBAL = {}
 CASE_SUCCESS = "success"
 CASE_FAILURE = "error"
-
-
-def deprecate_action(message):
-    class ActionStoreDeprecated(Action):
-        def __call__(self, parser, namespace, values, option_string=None):
-            raise DeprecationWarning(f"{option_string} is deprecated{message}")
-
-    return ActionStoreDeprecated
-
-
-def import_from_file(name, file_path):
-    loader = importlib.machinery.SourceFileLoader(name, file_path)
-
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-
-    module = importlib.util.module_from_spec(spec)
-
-    sys.modules[name] = module
-
-    spec.loader.exec_module(module)
-
-    return module
 
 
 @contextmanager
@@ -106,27 +98,6 @@ def redirect_logger(new_target, logger_name):
         log.handlers = orig_handlers
 
 
-class IndentFormatter(logging.Formatter):
-    def __init__(self, indent, fmt=None, datefmt=None):
-        logging.Formatter.__init__(self, fmt, datefmt)
-        self._indent = indent
-
-    def format(self, record):
-        record.msg = "{}{}".format(self._indent, record.msg)
-        out = logging.Formatter.format(self, record)
-        return out
-
-
-def set_logger_indent(indent):
-    root_log = logging.getLogger()
-    root_log.handlers = []
-    formatter = IndentFormatter(indent)
-
-    handler = logging.StreamHandler()
-    handler.setFormatter(formatter)
-    root_log.addHandler(handler)
-
-
 class EnvironmentContext(object):
     """Context manager for environment variables.
 
@@ -171,29 +142,6 @@ class EnvironmentContext(object):
 # Canonical definition lives in CIME.core.exceptions; re-exported here
 # for backward compatibility.
 from CIME.core.exceptions import CIMEError, CimeTimeoutError  # noqa: F401
-
-
-def expect(condition, error_msg, exc_type=CIMEError, error_prefix="ERROR:"):
-    """
-    Similar to assert except doesn't generate an ugly stacktrace. Useful for
-    checking user error, not programming error.
-
-    >>> expect(True, "error1")
-    >>> expect(False, "error2") # doctest: +IGNORE_EXCEPTION_DETAIL
-    Traceback (most recent call last):
-        ...
-    CIMEError: ERROR: error2
-    """
-    # Without this line we get a futurewarning on the use of condition below
-    warnings.filterwarnings("ignore")
-    if not condition:
-        if logger.isEnabledFor(logging.DEBUG):
-            import pdb
-
-            pdb.set_trace()  # pylint: disable=forgotten-debug-statement
-
-        msg = f"{error_prefix} {error_msg}"
-        raise exc_type(msg)
 
 
 def id_generator(size=6, chars=string.ascii_lowercase + string.digits):
@@ -1815,83 +1763,6 @@ def find_files(rootdir, pattern):
     return result
 
 
-def setup_standard_logging_options(parser):
-    group = parser.add_argument_group("Logging options")
-
-    helpfile = os.path.join(os.getcwd(), os.path.basename("{}.log".format(sys.argv[0])))
-
-    group.add_argument(
-        "-d",
-        "--debug",
-        action="store_true",
-        help="Print debug information (very verbose) to file {}".format(helpfile),
-    )
-
-    group.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        help="Add additional context (time and file) to log messages",
-    )
-
-    group.add_argument(
-        "-s",
-        "--silent",
-        action="store_true",
-        help="Print only warnings and error messages",
-    )
-
-
-class _LessThanFilter(logging.Filter):
-    def __init__(self, exclusive_maximum, name=""):
-        super(_LessThanFilter, self).__init__(name)
-        self.max_level = exclusive_maximum
-
-    def filter(self, record):
-        # non-zero return means we log this message
-        return 1 if record.levelno < self.max_level else 0
-
-
-def configure_logging(verbose, debug, silent, **_):
-    root_logger = logging.getLogger()
-
-    verbose_formatter = logging.Formatter(
-        fmt="%(asctime)s %(name)-12s %(levelname)-8s %(message)s", datefmt="%m-%d %H:%M"
-    )
-
-    # Change info to go to stdout. This handle applies to INFO exclusively
-    stdout_stream_handler = logging.StreamHandler(stream=sys.stdout)
-    stdout_stream_handler.setLevel(logging.INFO)
-    stdout_stream_handler.addFilter(_LessThanFilter(logging.WARNING))
-
-    # Change warnings and above to go to stderr
-    stderr_stream_handler = logging.StreamHandler(stream=sys.stderr)
-    stderr_stream_handler.setLevel(logging.WARNING)
-
-    # --verbose adds to the message format but does not impact the log level
-    if verbose:
-        stdout_stream_handler.setFormatter(verbose_formatter)
-        stderr_stream_handler.setFormatter(verbose_formatter)
-
-    root_logger.addHandler(stdout_stream_handler)
-    root_logger.addHandler(stderr_stream_handler)
-
-    if debug:
-        # Set up log file to catch ALL logging records
-        log_file = "{}.log".format(os.path.basename(sys.argv[0]))
-
-        debug_log_handler = logging.FileHandler(log_file, mode="w")
-        debug_log_handler.setFormatter(verbose_formatter)
-        debug_log_handler.setLevel(logging.DEBUG)
-        root_logger.addHandler(debug_log_handler)
-
-        root_logger.setLevel(logging.DEBUG)
-    elif silent:
-        root_logger.setLevel(logging.WARN)
-    else:
-        root_logger.setLevel(logging.INFO)
-
-
 def parse_args_and_handle_standard_logging_options(args, parser=None):
     """
     Guide to logging in CIME.
@@ -1910,21 +1781,6 @@ def parse_args_and_handle_standard_logging_options(args, parser=None):
     configure_logging(args.verbose, args.debug, args.silent)
 
     return args
-
-
-def get_logging_options():
-    """
-    Use to pass same logging options as was used for current
-    executable to subprocesses.
-    """
-    root_logger = logging.getLogger()
-
-    if root_logger.level == logging.DEBUG:
-        return "--debug"
-    elif root_logger.level == logging.WARN:
-        return "--silent"
-    else:
-        return ""
 
 
 def convert_to_type(value, type_str, vid=""):

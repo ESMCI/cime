@@ -48,6 +48,7 @@ of the model. The tooling provides the ability to create and compare baselines a
     :caption: For Developers/Contributors
 
     contributing-guide
+    api-migration
     api
 
 CIME is developed by the `E3SM <https://eesm.science.energy.gov/projects/energy-exascale-earth-system-model-e3sm>`_ and `CESM <https://www.cesm.ucar.edu/>`_ projects.

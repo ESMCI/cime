@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import os
 import stat
 import shutil
@@ -16,7 +17,6 @@ from CIME.status import run_and_log_case_status
 from CIME.core.exceptions import CimeTimeoutError, CIMEError
 from CIME.utils import (
     indent_string,
-    import_from_file,
     _line_defines_python_function,
     file_contains_python_function,
     copy_globs,
@@ -31,6 +31,7 @@ from CIME.utils import (
     run_cmd,
     ProcessInterrupted,
     managed_signals,
+    parse_args_and_handle_standard_logging_options,
 )
 
 
@@ -317,20 +318,17 @@ class TestUtils(unittest.TestCase):
 
         self.assertTrue(result, msg="\n".join(error))
 
-    def test_import_from_file(self):
-        with tempfile.NamedTemporaryFile() as fd:
-            fd.writelines(
-                [
-                    b"def test():\n",
-                    b"  return 'value'",
-                ]
-            )
+    def test_parse_logging_options_uses_legacy_patch_point(self) -> None:
+        calls = []
+        namespace = argparse.Namespace(verbose=True, debug=False, silent=True)
 
-            fd.flush()
+        with mock.patch(
+            "CIME.utils.configure_logging", side_effect=lambda *args: calls.append(args)
+        ):
+            result = parse_args_and_handle_standard_logging_options(namespace)
 
-            module = import_from_file("test.py", fd.name)
-
-            assert module.test() == "value"
+        assert result is namespace
+        assert calls == [(True, False, True)]
 
     def test_run_and_log_case_status(self):
         test_lines = [
