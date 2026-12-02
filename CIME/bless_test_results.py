@@ -220,7 +220,58 @@ def bless_namelists(
         return True, None
 
 
-def bless_history(test_name, case, baseline_name, baseline_root, report_only, force):
+def _load_system_test(case):
+    """Instantiate the case's system test so its bless hook can be used.
+
+    Args:
+        case: Case of the test being blessed.
+
+    Returns:
+        SystemTestsCommon instance for the case's TESTCASE.
+
+    Raises:
+        CIMEError: If the test class cannot be found, imported or
+            instantiated. Any failure is converted so ``bless_test_results``
+            reports it as a per-test bless failure instead of aborting the
+            whole run.
+    """
+    testcase = case.get_value("TESTCASE")
+
+    try:
+        return find_system_test(testcase, case)(case)
+    except Exception as e:
+        raise CIMEError(
+            "Could not load system test {!r} for custom bless: {}".format(testcase, e)
+        ) from e
+
+
+def bless_history(
+    test_name,
+    case,
+    baseline_name,
+    baseline_root,
+    report_only,
+    force,
+    system_test=None,
+):
+    """Bless the history-file baseline of a test.
+
+    The work is delegated to the system test's ``bless_baseline_phase`` so
+    that tests with non-standard baselines can customize the behavior.
+
+    Args:
+        test_name: Full name of the test being blessed.
+        case: Case of the test being blessed.
+        baseline_name: Name of the baseline, e.g. ``master``.
+        baseline_root: Root directory of the baselines.
+        report_only: If True only report differences, never update.
+        force: If True update without prompting.
+        system_test: Provides ``bless_baseline_phase``; resolved from case when None.
+
+    Returns:
+        Tuple of (success, reason). ``reason`` is None unless ``success``
+        is False.
+    """
     real_user = case.get_value("REALUSER")
     with EnvironmentContext(USER=real_user):
 
@@ -228,42 +279,20 @@ def bless_history(test_name, case, baseline_name, baseline_root, report_only, fo
             baseline_root, baseline_name, case.get_value("CASEBASEID")
         )
 
-        cmp_result, cmp_comments = compare_baseline(
-            case, baseline_dir=baseline_full_dir, outfile_suffix=None
-        )
-        if cmp_result:
-            logger.info("Diff appears to have been already resolved.")
-            return True, None
-        else:
-            logger.info(cmp_comments)
-            if not report_only and (
-                force or input("Update this diff (y/n)? ").upper() in ["Y", "YES"]
-            ):
-                # Sometimes, in order to get things passing, files have to be removed
-                # from the baseline area.
-                for line in cmp_comments.splitlines():
-                    if NO_ORIGINAL in line:
-                        file_to_remove = (
-                            line.split(NO_ORIGINAL)[0].split()[-1].strip("'")
-                        )
-                        logger.info(
-                            "Removing stale baseline file {}".format(file_to_remove)
-                        )
-                        os.remove(os.path.join(baseline_full_dir, file_to_remove))
+        if system_test is None:
+            system_test = _load_system_test(case)
 
-                gen_result, gen_comments = generate_baseline(
-                    case, baseline_dir=baseline_full_dir
-                )
-                if not gen_result:
-                    logger.warning(
-                        "Hist file bless FAILED for test {}".format(test_name)
-                    )
-                    return False, "Generate baseline failed: {}".format(gen_comments)
-                else:
-                    logger.info(gen_comments)
-                    return True, None
-            else:
-                return True, None
+        def confirm():
+            return not report_only and (
+                force or input("Update this diff (y/n)? ").upper() in ["Y", "YES"]
+            )
+
+        success, reason = system_test.bless_baseline_phase(baseline_full_dir, confirm)
+
+        if not success:
+            logger.warning("Hist file bless FAILED for test {}".format(test_name))
+
+        return success, reason
 
 
 def bless_test_results(
@@ -551,18 +580,14 @@ def _bless_test(
 
         # Bless hist files
         if hist_bless:
-            if "HOMME" in test_name:
-                success = False
-                reason = "HOMME tests cannot be blessed with bless_for_tests"
-            else:
-                success, reason = bless_history(
-                    test_name,
-                    case,
-                    baseline_name_resolved,
-                    baseline_root_resolved,
-                    report_only,
-                    force,
-                )
+            success, reason = bless_history(
+                test_name,
+                case,
+                baseline_name_resolved,
+                baseline_root_resolved,
+                report_only,
+                force,
+            )
 
             if not success:
                 bless_errors.append(reason)

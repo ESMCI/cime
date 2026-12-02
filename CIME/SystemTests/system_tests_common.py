@@ -1098,6 +1098,60 @@ for some of your components.
 
         return success, os.path.dirname(baseline_name), comments
 
+    def bless_baseline_phase(self, baseline_dir, confirm):
+        """Bless (update) the baseline in ``baseline_dir`` from this test's results.
+
+        This is the subclass' extension point if they need to define a
+        custom bless, e.g. for baselines that are not plain history files.
+        It is invoked by ``bless_test_results``, which resolves
+        ``baseline_dir`` from its command line rather than from
+        BASECMP_CASE/BASEGEN_CASE, so ``compare_baseline_phase`` and
+        ``generate_baseline_phase`` are deliberately not reused here.
+
+        The default compares the case's history files to the baseline and,
+        if they differ and the bless is confirmed, removes stale baseline
+        files and regenerates the baseline.
+
+        Args:
+            baseline_dir: Full path of the baseline directory to update.
+            confirm: Zero-argument callable returning True when the baseline
+                should really be updated. It encapsulates ``--report-only``,
+                ``--force`` and the interactive prompt, so overrides MUST
+                call it after reporting any diffs and before modifying
+                anything under ``baseline_dir``.
+
+        Returns:
+            Tuple of (success, reason). ``reason`` is None unless ``success``
+            is False.
+        """
+        success, comments = compare_baseline(
+            self._case, baseline_dir=baseline_dir, outfile_suffix=None
+        )
+        if success:
+            logger.info("Diff appears to have been already resolved.")
+            return True, None
+
+        logger.info(comments)
+
+        if not confirm():
+            return True, None
+
+        # Sometimes, in order to get things passing, files have to be removed
+        # from the baseline area.
+        for line in comments.splitlines():
+            if NO_ORIGINAL in line:
+                file_to_remove = line.split(NO_ORIGINAL)[0].split()[-1].strip("'")
+                logger.info("Removing stale baseline file {}".format(file_to_remove))
+                os.remove(os.path.join(baseline_dir, file_to_remove))
+
+        success, comments = generate_baseline(self._case, baseline_dir=baseline_dir)
+        if not success:
+            return False, "Generate baseline failed: {}".format(comments)
+
+        logger.info(comments)
+
+        return True, None
+
 
 def _days_in_month(year: int, month: int, calendar_type: str = "NO_LEAP") -> int:
     """Return the number of days in a model calendar month.

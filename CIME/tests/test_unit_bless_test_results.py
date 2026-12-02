@@ -17,66 +17,167 @@ from CIME.test_status import ALL_PHASES, GENERATE_PHASE
 from CIME.tests import utils as test_utils
 
 
+class FakeSystemTest:
+    """Stand-in for a SystemTestsCommon subclass with a custom bless hook."""
+
+    def __init__(self, case=None, result=(True, None)):
+        self.case = case
+        self.result = result
+        self.calls = []
+
+    def bless_baseline_phase(self, baseline_dir, confirm):
+        self.calls.append((baseline_dir, confirm()))
+
+        return self.result
+
+
+def make_bless_case(**values):
+    case = mock.MagicMock()
+    defaults = {
+        "REALUSER": "USER",
+        "CASEBASEID": "SMS.f19_g16.S",
+        "TESTCASE": "SMS",
+    }
+    defaults.update(values)
+    case.get_value.side_effect = lambda name, **_: defaults[name]
+
+    return case
+
+
 class TestUnitBlessTestResults(unittest.TestCase):
-    @mock.patch("CIME.bless_test_results.generate_baseline")
-    @mock.patch("CIME.bless_test_results.compare_baseline")
-    def test_bless_history_fail(self, compare_baseline, generate_baseline):
-        generate_baseline.return_value = (False, "")
+    def test_bless_history_fail(self):
+        # Context
+        case = make_bless_case()
+        system_test = FakeSystemTest(result=(False, "Generate baseline failed: "))
 
-        compare_baseline.return_value = (False, "")
-
-        case = mock.MagicMock()
-        case.get_value.side_effect = [
-            "USER",
-            "SMS.f19_g16.S",
-            "/tmp/run",
-        ]
-
+        # Act
         success, comment = bless_history(
-            "SMS.f19_g16.S", case, "master", "/tmp/baselines", False, True
+            "SMS.f19_g16.S",
+            case,
+            "master",
+            "/tmp/baselines",
+            False,
+            True,
+            system_test=system_test,
         )
 
+        # Assert
         assert not success
         assert comment == "Generate baseline failed: "
+        assert system_test.calls == [("/tmp/baselines/master/SMS.f19_g16.S", True)]
 
-    @mock.patch("CIME.bless_test_results.generate_baseline")
-    @mock.patch("CIME.bless_test_results.compare_baseline")
-    def test_bless_history_force(self, compare_baseline, generate_baseline):
-        generate_baseline.return_value = (True, "")
+    def test_bless_history_force(self):
+        # Context
+        case = make_bless_case()
+        system_test = FakeSystemTest()
 
-        compare_baseline.return_value = (False, "")
-
-        case = mock.MagicMock()
-        case.get_value.side_effect = [
-            "USER",
+        # Act
+        success, comment = bless_history(
             "SMS.f19_g16.S",
-            "/tmp/run",
-        ]
+            case,
+            "master",
+            "/tmp/baselines",
+            False,
+            True,
+            system_test=system_test,
+        )
 
+        # Assert
+        assert success
+        assert comment is None
+        assert system_test.calls == [("/tmp/baselines/master/SMS.f19_g16.S", True)]
+
+    def test_bless_history_report_only(self):
+        # Context
+        case = make_bless_case()
+        system_test = FakeSystemTest()
+
+        # Act
+        success, comment = bless_history(
+            "SMS.f19_g16.S",
+            case,
+            "master",
+            "/tmp/baselines",
+            True,
+            False,
+            system_test=system_test,
+        )
+
+        # Assert
+        assert success
+        assert comment is None
+        assert system_test.calls == [("/tmp/baselines/master/SMS.f19_g16.S", False)]
+
+    @mock.patch("builtins.input")
+    def test_bless_history_prompt(self, user_input):
+        for answer, expected in (("y", True), ("YES", True), ("n", False)):
+            with self.subTest(answer=answer):
+                # Context
+                case = make_bless_case()
+                system_test = FakeSystemTest()
+
+                # Mocks
+                user_input.return_value = answer
+
+                # Act
+                success, _ = bless_history(
+                    "SMS.f19_g16.S",
+                    case,
+                    "master",
+                    "/tmp/baselines",
+                    False,
+                    False,
+                    system_test=system_test,
+                )
+
+                # Assert
+                assert success
+                assert system_test.calls == [
+                    ("/tmp/baselines/master/SMS.f19_g16.S", expected)
+                ]
+
+    @mock.patch("CIME.bless_test_results.find_system_test")
+    def test_bless_history_resolves_system_test(self, find_system_test):
+        # Context
+        case = make_bless_case()
+        created = []
+
+        def factory(case_arg):
+            created.append(FakeSystemTest(case=case_arg))
+
+            return created[-1]
+
+        # Mocks
+        find_system_test.return_value = factory
+
+        # Act
         success, comment = bless_history(
             "SMS.f19_g16.S", case, "master", "/tmp/baselines", False, True
         )
 
+        # Assert
         assert success
         assert comment is None
+        find_system_test.assert_called_once_with("SMS", case)
+        assert len(created) == 1
+        assert created[0].case is case
+        assert created[0].calls == [("/tmp/baselines/master/SMS.f19_g16.S", True)]
 
-    @mock.patch("CIME.bless_test_results.compare_baseline")
-    def test_bless_history(self, compare_baseline):
-        compare_baseline.return_value = (True, "")
+    @mock.patch("CIME.bless_test_results.find_system_test")
+    def test_bless_history_system_test_load_error(self, find_system_test):
+        # Context
+        case = make_bless_case()
 
-        case = mock.MagicMock()
-        case.get_value.side_effect = [
-            "USER",
-            "SMS.f19_g16.S",
-            "/tmp/run",
-        ]
+        # Mocks
+        find_system_test.side_effect = ImportError("missing dependency")
 
-        success, comment = bless_history(
-            "SMS.f19_g16.S", case, "master", "/tmp/baselines", True, False
-        )
-
-        assert success
-        assert comment is None
+        # Act / Assert
+        with self.assertRaisesRegex(
+            CIMEError, "Could not load system test 'SMS'.*missing dependency"
+        ):
+            bless_history(
+                "SMS.f19_g16.S", case, "master", "/tmp/baselines", False, True
+            )
 
     def test_bless_namelists_report_only(self):
         success, comment = bless_namelists(
@@ -630,34 +731,31 @@ class TestUnitBlessTestResults(unittest.TestCase):
 
         assert success
 
-    @mock.patch("CIME.bless_test_results._bless_memory")
-    @mock.patch("CIME.bless_test_results._bless_throughput")
-    @mock.patch("CIME.bless_test_results.bless_history")
+    @mock.patch("CIME.bless_test_results.find_system_test")
     @mock.patch("CIME.bless_test_results.bless_namelists")
     @mock.patch("CIME.bless_test_results.Case")
     @mock.patch("CIME.bless_test_results.TestStatus")
     @mock.patch("CIME.bless_test_results.get_test_status_files")
-    def test_bless_tests_results_homme(
+    def test_bless_tests_results_custom_bless_fail(
         self,
         get_test_status_files,
         TestStatus,
         Case,
         bless_namelists,
-        bless_history,
-        _bless_throughput,
-        _bless_memory,
+        find_system_test,
     ):
-        _bless_memory.return_value = (False, "")
+        # Context
+        system_test = FakeSystemTest(
+            result=(False, "HOMME tests cannot be blessed with bless_test_results")
+        )
 
-        _bless_throughput.return_value = (False, "")
+        # Mocks
+        bless_namelists.return_value = (True, None)
 
-        bless_history.return_value = (False, "")
-
-        bless_namelists.return_value = (False, "")
+        find_system_test.return_value = lambda _case: system_test
 
         get_test_status_files.return_value = [
-            "/tmp/cases/SMS.f19_g16.S.docker_gnu.12345/TestStatus",
-            "/tmp/cases/PET.f19_g16.S.docker-gnu.12345/TestStatus",
+            "/tmp/cases/SMS.f19_g16.HOMME.docker_gnu.12345/TestStatus",
         ]
 
         ts = TestStatus.return_value
@@ -666,7 +764,11 @@ class TestUnitBlessTestResults(unittest.TestCase):
         ts.get_status.side_effect = ["PASS", "PASS", "PASS", "PASS", "PASS"]
 
         case = Case.return_value.__enter__.return_value
+        case.get_value.side_effect = make_bless_case(
+            CASEBASEID="SMS.f19_g16.HOMME.docker_gnu", TESTCASE="HOMME"
+        ).get_value.side_effect
 
+        # Act
         success = bless_test_results(
             "master",
             "/tmp/baseline",
@@ -676,7 +778,64 @@ class TestUnitBlessTestResults(unittest.TestCase):
             no_skip_pass=True,
         )
 
+        # Assert
         assert not success
+        find_system_test.assert_called_once_with("HOMME", case)
+        assert system_test.calls == [
+            ("/tmp/baseline/master/SMS.f19_g16.HOMME.docker_gnu", True)
+        ]
+
+    @mock.patch("CIME.bless_test_results.find_system_test")
+    @mock.patch("CIME.bless_test_results.bless_namelists")
+    @mock.patch("CIME.bless_test_results.Case")
+    @mock.patch("CIME.bless_test_results.TestStatus")
+    @mock.patch("CIME.bless_test_results.get_test_status_files")
+    def test_bless_tests_results_custom_bless(
+        self,
+        get_test_status_files,
+        TestStatus,
+        Case,
+        bless_namelists,
+        find_system_test,
+    ):
+        # Context
+        system_test = FakeSystemTest()
+
+        # Mocks
+        bless_namelists.return_value = (True, None)
+
+        find_system_test.return_value = lambda _case: system_test
+
+        get_test_status_files.return_value = [
+            "/tmp/cases/RCS.ne4pg2_ne4pg2.F2010-SCREAMv1.docker_gnu.12345/TestStatus",
+        ]
+
+        ts = TestStatus.return_value
+        ts.get_name.return_value = "RCS.ne4pg2_ne4pg2.F2010-SCREAMv1.docker_gnu"
+        ts.get_overall_test_status.return_value = ("PASS", "RUN")
+        ts.get_status.side_effect = ["PASS", "PASS", "PASS", "PASS", "PASS"]
+
+        case = Case.return_value.__enter__.return_value
+        case.get_value.side_effect = make_bless_case(
+            CASEBASEID="RCS.ne4pg2_ne4pg2.F2010-SCREAMv1.docker_gnu", TESTCASE="RCS"
+        ).get_value.side_effect
+
+        # Act
+        success = bless_test_results(
+            "master",
+            "/tmp/baseline",
+            "/tmp/cases",
+            "gnu",
+            report_only=True,
+            no_skip_pass=True,
+        )
+
+        # Assert
+        assert success
+        find_system_test.assert_called_once_with("RCS", case)
+        assert system_test.calls == [
+            ("/tmp/baseline/master/RCS.ne4pg2_ne4pg2.F2010-SCREAMv1.docker_gnu", False)
+        ]
 
     @mock.patch("CIME.bless_test_results._bless_memory")
     @mock.patch("CIME.bless_test_results._bless_throughput")
