@@ -57,6 +57,81 @@ def test_flux_walltime_invalid_format(walltime_format):
         EnvBatch._flux_walltime("01:10:00", walltime_format)
 
 
+@pytest.mark.parametrize(
+    "is_test,user_walltime,expected",
+    [
+        # Workflow-configured walltime must be honored for tests too, even when
+        # it exceeds a strict queue's walltimemax (e.g. batched case.build).
+        pytest.param(True, None, "02:00:00", id="test-workflow-walltime"),
+        # Test-infrastructure requested walltime still falls back to queue max.
+        pytest.param(True, "02:00:00", "00:30:00", id="test-user-walltime"),
+        pytest.param(False, None, "02:00:00", id="nontest-workflow-walltime"),
+        pytest.param(False, "02:00:00", "02:00:00", id="nontest-user-walltime"),
+    ],
+)
+@mock.patch("CIME.XML.env_batch.EnvBatch.get_default_queue")
+@mock.patch("CIME.XML.env_batch.EnvBatch.select_best_queue")
+@mock.patch(
+    "CIME.XML.env_batch.EnvBatch.get_queue_specs",
+    # nodemin, nodemax, jobname, walltimedef, walltimemin, walltimemax, jobmin, jobmax, strict
+    return_value=[None, None, None, None, None, "00:30:00", None, None, True],
+)
+@mock.patch("CIME.XML.env_batch.EnvBatch.text", return_value="shared")
+def test_set_job_defaults_walltime_exceeds_strict_queue(
+    text,
+    get_queue_specs,
+    select_best_queue,
+    get_default_queue,
+    is_test,
+    user_walltime,
+    expected,
+):
+    """When the requested walltime is rejected by the queue, only a walltime
+    chosen by the test infrastructure (USER_REQUESTED_WALLTIME) is clamped to
+    the queue's walltimemax; a walltime from config_workflow.xml is kept."""
+    # Context
+    qnode = mock.MagicMock(name="qnode")
+    # First lookup includes the walltime and fails; the retry without it succeeds.
+    select_best_queue.side_effect = lambda *args, **kwargs: (
+        None if kwargs.get("walltime") else qnode
+    )
+
+    case = mock.MagicMock()
+    case_values = {
+        "TEST": is_test,
+        "USER_REQUESTED_WALLTIME": user_walltime,
+        "USER_REQUESTED_QUEUE": None,
+        "walltime_format": None,
+    }
+    case.get_value = lambda name, *args, **kwargs: case_values.get(name)
+    case.get_env.return_value.get_jobs.return_value = ["case.build"]
+
+    batch_jobs = [
+        (
+            "case.build",
+            {
+                "template": "template.case.build",
+                "walltime": "02:00:00",
+                "queue": "shared",
+            },
+        )
+    ]
+
+    batch = EnvBatch()
+
+    # Act
+    batch.set_job_defaults(batch_jobs, case)
+
+    # Assert
+    env_workflow = case.get_env.return_value
+    env_workflow.set_value.assert_any_call(
+        "JOB_QUEUE", "shared", subgroup="case.build", ignore_type=False
+    )
+    env_workflow.set_value.assert_any_call(
+        "JOB_WALLCLOCK_TIME", expected, subgroup="case.build"
+    )
+
+
 XML_BASE = b"""<?xml version="1.0"?>
 <file id="env_batch.xml" version="2.0">
   <header>
@@ -578,8 +653,7 @@ class TestXMLEnvBatch(unittest.TestCase):
 
     def test_get_submit_args_job_queue(self):
         with tempfile.NamedTemporaryFile() as tfile:
-            tfile.write(
-                b"""<?xml version="1.0"?>
+            tfile.write(b"""<?xml version="1.0"?>
 <file id="env_batch.xml" version="2.0">
   <header>
       These variables may be changed anytime during a run, they
@@ -612,8 +686,7 @@ class TestXMLEnvBatch(unittest.TestCase):
     </queues>
   </batch_system>
 </file>
-"""
-            )
+""")
 
             tfile.seek(0)
 
@@ -634,8 +707,7 @@ class TestXMLEnvBatch(unittest.TestCase):
 
     def test_get_submit_args_workflow(self):
         with tempfile.NamedTemporaryFile() as tfile:
-            tfile.write(
-                b"""<?xml version="1.0"?>
+            tfile.write(b"""<?xml version="1.0"?>
 <file id="env_batch.xml" version="2.0">
   <header>
       These variables may be changed anytime during a run, they
@@ -666,8 +738,7 @@ class TestXMLEnvBatch(unittest.TestCase):
     </queues>
   </batch_system>
 </file>
-"""
-            )
+""")
 
             tfile.seek(0)
 
@@ -684,8 +755,7 @@ class TestXMLEnvBatch(unittest.TestCase):
     @mock.patch.dict(os.environ, {"TEST": "GOOD"})
     def test_get_submit_args(self):
         with tempfile.NamedTemporaryFile() as tfile:
-            tfile.write(
-                b"""<?xml version="1.0"?>
+            tfile.write(b"""<?xml version="1.0"?>
 <file id="env_batch.xml" version="2.0">
   <header>
       These variables may be changed anytime during a run, they
@@ -742,8 +812,7 @@ class TestXMLEnvBatch(unittest.TestCase):
     </queues>
   </batch_system>
 </file>
-"""
-            )
+""")
 
             tfile.seek(0)
 
@@ -775,8 +844,7 @@ class TestXMLEnvBatch(unittest.TestCase):
 
     def test_get_batch_directives_workflow(self):
         with tempfile.NamedTemporaryFile() as tfile:
-            tfile.write(
-                b"""<?xml version="1.0"?>
+            tfile.write(b"""<?xml version="1.0"?>
 <file id="env_batch.xml" version="2.0">
   <header>
       These variables may be changed anytime during a run, they
@@ -812,8 +880,7 @@ class TestXMLEnvBatch(unittest.TestCase):
     </queues>
   </batch_system>
 </file>
-"""
-            )
+""")
 
             tfile.seek(0)
 

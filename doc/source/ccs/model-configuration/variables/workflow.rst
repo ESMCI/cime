@@ -158,3 +158,4 @@ This allows you to:
 - The queue element is optional and defaults to the regular queue selection process if not specified.
 - Queue-specific batch directives and arguments in ``config_batch.xml`` (using ``queue`` attribute) apply regardless of how the queue is selected (workflow config, xmlchange, or default).
 - ``workflow`` can be used as a selector in ``config_batch.xml`` to target a specific workflow job (for example ``workflow="case.build"``).
+- A ``walltime`` given in ``runtime_parameters`` is used as the job's ``JOB_WALLCLOCK_TIME`` unless the user requested one (``USER_REQUESTED_WALLTIME``, e.g. ``create_newcase --walltime``). It is honored even when it exceeds the selected queue's ``walltimemax`` (a warning is logged); only a walltime supplied by create_test is reduced to the queue maximum in that situation.

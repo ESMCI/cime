@@ -367,8 +367,13 @@ class EnvBatch(EnvBase):
                 )
             )
 
+            # Track where the walltime came from: a walltime from the workflow job
+            # spec is explicit configuration and must be honored even for tests,
+            # unlike the estimate create_test passes via USER_REQUESTED_WALLTIME.
+            walltime_from_workflow = False
             if "walltime" in jsect and walltime is None:
                 walltime = jsect["walltime"]
+                walltime_from_workflow = True
 
                 logger.debug(
                     "Using walltime {!r} from batch job " "spec".format(walltime)
@@ -401,15 +406,23 @@ class EnvBatch(EnvBase):
                     node_count, task_count, name=force_queue, walltime=None, job=job
                 )
                 if queue is not None:
-                    # It was, override the walltime if a test, otherwise just warn the user
+                    # It was, override the walltime if it was a test-infrastructure
+                    # estimate, otherwise just warn the user
                     new_walltime = self.get_queue_specs(queue)[5]
                     expect(new_walltime is not None, "Should never make it here")
+                    requested_queue = force_queue or self._env_workflow.get_queue(job)
                     logger.warning(
-                        "WARNING: Requested walltime '{}' could not be matched by any {} queue".format(
-                            walltime, force_queue
+                        "WARNING: Requested walltime '{}' for job '{}' could not be matched by {} queue".format(
+                            walltime,
+                            job,
+                            (
+                                "the '{}'".format(requested_queue)
+                                if requested_queue
+                                else "any"
+                            ),
                         )
                     )
-                    if case.get_value("TEST"):
+                    if case.get_value("TEST") and not walltime_from_workflow:
                         logger.warning(
                             "  Using walltime '{}' instead".format(new_walltime)
                         )
