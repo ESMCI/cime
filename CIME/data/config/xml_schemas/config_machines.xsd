@@ -49,6 +49,7 @@
   <xs:element name="PERL5LIB" type="xs:string"/>
   <xs:element name="GMAKE" type="xs:string"/>
   <xs:element name="GMAKE_J" type="xs:integer"/>
+  <xs:element name="BATCH_GMAKE_J" type="xs:integer"/>
   <xs:element name="BATCHED_BUILD" type="upperBoolean"/>
   <xs:element name="CMAKE_BACKEND" type="xs:string"/>
   <xs:element name="TESTS" type="xs:string"/>
@@ -155,6 +156,10 @@
         <xs:element ref="GMAKE" minOccurs="0" maxOccurs="1"/>
         <!-- GMAKE_J: optional number of threads to pass to the gmake flag -->
         <xs:element ref="GMAKE_J" minOccurs="0" maxOccurs="1"/>
+        <!-- BATCH_GMAKE_J: optional number of threads to pass to the gmake flag when
+             create_test runs batched builds (see BATCHED_BUILD). Defaults to
+             MAX_TASKS_PER_NODE when unset. -->
+        <xs:element ref="BATCH_GMAKE_J" minOccurs="0" maxOccurs="1"/>
         <!-- BATCHED_BUILD: if TRUE, case.build will submit the build to the batch system
              instead of building on the current node. Requires a batch system to be configured. -->
         <xs:element ref="BATCHED_BUILD" minOccurs="0" maxOccurs="1"/>

@@ -17,7 +17,7 @@ You do not need to change the default build settings to create the executable, b
 
 Below are some variables that affect the build process and output.
 
-Note: If BATCHED_BUILD is TRUE, some additional requirements must be met in order for builds to be submitted. The host model will need a case.build workflow, a template.case.build file, and driver env XML changes to add BATCHED_BUILD as a known env XML entry.
+Note: If BATCHED_BUILD is TRUE, some additional requirements must be met in order for builds to be submitted. The host model will need a case.build workflow, a template.case.build file, and driver env XML changes to add BATCHED_BUILD as a known env XML entry. When create_test runs batched builds, it overrides GMAKE_J in each test case with the machine's BATCH_GMAKE_J, or MAX_TASKS_PER_NODE if BATCH_GMAKE_J is not defined.
 
 Note: If CMAKE_BACKEND is something other than gmake, it will be up to the host model to ensure that the environment can support that backend.
 
