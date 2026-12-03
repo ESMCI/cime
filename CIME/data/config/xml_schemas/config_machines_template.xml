@@ -72,6 +72,11 @@
     <!-- GMAKE_J: optional number of threads to pass to the gmake flag -->
     <GMAKE_J>8</GMAKE_J>
 
+    <!-- BATCH_GMAKE_J: optional number of threads to pass to the gmake flag
+      when create_test runs batched builds (requires BATCHED_BUILD=TRUE).
+      Defaults to MAX_TASKS_PER_NODE when unset. -->
+    <!-- <BATCH_GMAKE_J>32</BATCH_GMAKE_J> -->
+
     <!-- BATCHED_BUILD: optional, if TRUE case.build will allow submission of the build
       as a batch job instead of building on the current (login) node.
       Requires a batch system to be configured (BATCH_SYSTEM != none).
