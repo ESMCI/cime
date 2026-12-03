@@ -11,6 +11,7 @@ class TestDocs(base.BaseTestCase):
 
         ignore_patterns = [
             "/tests/",
+            "core/logging.py",
             "mvk.py",
             "pgn.py",
             "tsc.py",

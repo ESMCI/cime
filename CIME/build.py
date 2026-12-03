@@ -15,6 +15,7 @@ from CIME.status import run_and_log_case_status
 from CIME.utils import (
     CESM_LIKE_MODELS,
     expect,
+    import_from_file,
     get_model,
     analyze_build_log,
     stringify_bool,
@@ -27,7 +28,6 @@ from CIME.utils import (
     safe_copy,
     is_python_executable,
     get_logging_options,
-    import_from_file,
 )
 from CIME.config import Config
 from CIME.locked_files import lock_file, unlock_file, check_lockedfiles

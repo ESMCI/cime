@@ -1,6 +1,9 @@
 API
 ===
 
+For changes to existing imports and compatibility information, see the
+:doc:`Python API migration guide <api-migration>`.
+
 .. currentmodule:: CIME
 
 .. autosummary::

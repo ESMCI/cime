@@ -1,7 +1,14 @@
 """Unit tests for CIME.core.exceptions."""
 
+import importlib
+import logging
+import warnings
+from typing import Type, cast
+
 import pytest
 
+from CIME import utils
+from CIME.core import exceptions as core_exceptions
 from CIME.core.exceptions import (
     BuildError,
     CIMEError,
@@ -122,3 +129,49 @@ class TestExternalCommandError:
         )
         assert exc.returncode == 124
         assert exc.cmd == "srun ./model"
+
+
+def test_expect_legacy_export_identity() -> None:
+    assert utils.expect is core_exceptions.expect
+
+
+def test_core_expect_behavior() -> None:
+    with warnings.catch_warnings():
+        assert core_exceptions.expect(True, "unused") is None
+        with pytest.raises(utils.CIMEError, match="^ERROR: problem$"):
+            core_exceptions.expect(False, "problem")
+
+
+def test_expect_success_and_error_behavior() -> None:
+    with warnings.catch_warnings():
+        assert utils.expect(1, "unused") is None
+        assert warnings.filters[0][0] == "ignore"
+        with pytest.raises(utils.CIMEError, match="^ERROR: problem$"):
+            utils.expect(False, "problem")
+        with pytest.raises(ValueError, match="^STOP:  problem$"):
+            utils.expect(0, "problem", ValueError, "STOP: ")
+        with pytest.raises(TypeError):
+            utils.expect(
+                False, "problem", cast(Type[BaseException], "not an exception")
+            )
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_expect_debug_and_logger_rebinding(
+    monkeypatch: pytest.MonkeyPatch, debug: bool
+) -> None:
+    """The legacy logger remains the debug decision point."""
+    custom_logger = logging.getLogger("cime_test_expect")
+    monkeypatch.setattr(utils, "logger", custom_logger)
+    monkeypatch.setattr(custom_logger, "level", custom_logger.level)
+    custom_logger.setLevel(logging.DEBUG if debug else logging.INFO)
+    calls = []
+    monkeypatch.setattr(
+        importlib.import_module("pdb"), "set_trace", lambda: calls.append(True)
+    )
+
+    for expect in (utils.expect, core_exceptions.expect):
+        with warnings.catch_warnings(), pytest.raises(utils.CIMEError):
+            expect(False, "problem")
+
+    assert calls == ([True, True] if debug else [])
