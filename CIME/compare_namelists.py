@@ -873,6 +873,9 @@ def _compare_tomls(gold_file, compare_file, case):
     """
     Compare contents of two TOML files
     """
+    # Note tomllib is part of Python 3.11+, and Python 3.10 reached end-of-life in Oct 2026.
+    # Don't remove this tomli backport until CIME requires Python 3.11+.
+    # Imported here so only TOML comparisons need it (see setup.py install_requires).
     try:
         import tomllib
     except ImportError:
