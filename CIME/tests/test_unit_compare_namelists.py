@@ -1,10 +1,14 @@
-# Unit tests for CIME.compare_namelists TOML comparison functions.
+# Unit tests for CIME.compare_namelists: normalized_dict_compare and TOML comparison.
 from CIME.compare_namelists import (
     compare_namelist_files,
     is_namelist_file,
     normalized_dict_compare,
 )
 
+
+###############################################################################
+# normalized_dict_compare
+###############################################################################
 
 CASE = "ERS_Ln9.ne4_ne4.F2000-SCREAMv1-AQP1.mappy_gnu.eamxx-output-preset-2"
 
@@ -109,6 +113,11 @@ def test_normalized_dict_compare_string_mismatch():
         output
         == "averaging_type had mismatched values, baseline='average', case='instant'\n"
     )
+
+
+###############################################################################
+# TOML comparison through compare_namelist_files and is_namelist_file
+###############################################################################
 
 
 def _write_golden_and_test_tomls(tmp_path, golden_text, test_text):
