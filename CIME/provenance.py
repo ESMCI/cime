@@ -4,15 +4,17 @@
 Library for saving build/run provenance.
 """
 
-from CIME.XML.standard_module_setup import *
+import logging
+import os
+import sys
+
 from CIME.utils import (
     SharedArea,
     convert_to_babylonian_time,
+    expect,
     get_current_commit,
     run_cmd,
 )
-
-import sys
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,7 @@ def get_recommended_test_time_based_on_past(baseline_root, test, raw=False):
 
 
 def save_test_time(baseline_root, test, time_seconds, commit):
+    commit = "unknown" if commit is None else commit
     if baseline_root is not None:
         try:
             with SharedArea():

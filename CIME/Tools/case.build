@@ -50,8 +50,13 @@ from standard_script_setup import *
 
 import CIME.build as build
 from CIME.case import Case
-from CIME.utils import find_system_test, get_model
-from CIME.test_status import *
+from CIME.test_status import (
+    MODEL_BUILD_PHASE,
+    SHAREDLIB_BUILD_PHASE,
+    TEST_FAIL_STATUS,
+    TestStatus,
+)
+from CIME.utils import expect, find_system_test, get_model
 
 
 ###############################################################################
@@ -94,10 +99,10 @@ def parse_command_line(args, description):
         )
 
     parser.add_argument(
-        "--no-batch-build",
+        "--batch-build",
         action="store_true",
-        help="Skip batch submission even if BATCHED_BUILD is TRUE for this machine. "
-        "Use this when you are already on a compute node or want to build interactively.",
+        help="Enable batched builds if the machine supports them. "
+        "Use this when you are on a login node or want to use batch system for builds.",
     )
 
     parser.add_argument(
@@ -217,7 +222,7 @@ def parse_command_line(args, description):
         args.gmake,
         args.dry_run,
         args.skip_submit,
-        args.no_batch_build,
+        args.batch_build,
     )
 
 
@@ -239,7 +244,7 @@ def _main_func(description):
         gmake,
         dry_run,
         skip_submit,
-        no_batch_build,
+        batch_build,
     ) = parse_command_line(sys.argv, description)
 
     success = True
@@ -299,7 +304,7 @@ def _main_func(description):
                 dry_run=dry_run,
                 separate_builds=separate_builds,
                 skip_submit=skip_submit,
-                batched_build_active=no_batch_build,
+                batched_build_active=not batch_build,
             )
 
         else:
@@ -313,7 +318,7 @@ def _main_func(description):
                 separate_builds=separate_builds,
                 ninja=ninja,
                 dry_run=dry_run,
-                batched_build_active=no_batch_build,
+                batched_build_active=not batch_build,
             )
 
     sys.exit(0 if success else 1)

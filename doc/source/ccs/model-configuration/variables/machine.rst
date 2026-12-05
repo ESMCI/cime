@@ -71,41 +71,39 @@ The following is an example of a version 2.0 ``config_machines.xml`` file. This 
                 <DESC>Docker</DESC>
                 <OS>LINUX</OS>
                 <PROXY />
-                <COMPILERS>gnu,gnuX</COMPILERS>
-                <MPILIBS>openmpi</MPILIBS>
+                <COMPILERS>gnu</COMPILERS>
+                <MPILIBS>mpich</MPILIBS>
                 <PROJECT>CIME</PROJECT>
-                <SAVE_TIMING_DIR>/storage/timings</SAVE_TIMING_DIR>
+                <SAVE_TIMING_DIR>/root/storage/timings</SAVE_TIMING_DIR>
                 <SAVE_TIMING_DIR_PROJECTS>CIME</SAVE_TIMING_DIR_PROJECTS>
-                <CIME_OUTPUT_ROOT>/storage/cases</CIME_OUTPUT_ROOT>
-                <DIN_LOC_ROOT>/storage/inputdata</DIN_LOC_ROOT>
-                <DIN_LOC_ROOT_CLMFORC>/storage/inputdata-clmforc</DIN_LOC_ROOT_CLMFORC>
-                <DOUT_S_ROOT>/storage/archive/$CASE</DOUT_S_ROOT>
-                <BASELINE_ROOT>/storage/baselines/$COMPILER</BASELINE_ROOT>
-                <CCSM_CPRNC>/storage/tools/cprnc</CCSM_CPRNC>
+                <CIME_OUTPUT_ROOT>/root/storage/cases</CIME_OUTPUT_ROOT>
+                <DIN_LOC_ROOT>/root/storage/inputdata</DIN_LOC_ROOT>
+                <DIN_LOC_ROOT_CLMFORC>/root/storage/inputdata-clmforc</DIN_LOC_ROOT_CLMFORC>
+                <DOUT_S_ROOT>/root/storage/archive/$CASE</DOUT_S_ROOT>
+                <BASELINE_ROOT>/root/storage/baselines/$COMPILER</BASELINE_ROOT>
+                <CCSM_CPRNC>/root/storage/tools/cprnc</CCSM_CPRNC>
                 <GMAKE>make</GMAKE>
                 <GMAKE_J>4</GMAKE_J>
                 <BATCHED_BUILD>FALSE</BATCHED_BUILD>
                 <CMAKE_BACKEND>Ninja</CMAKE_BACKEND>
                 <TESTS>e3sm_developer</TESTS>
                 <BATCH_SYSTEM>none</BATCH_SYSTEM>
-                <SUPPORTED_BY>boutte3@llnl.gov</SUPPORTED_BY>
-                <MAX_TASKS_PER_NODE>8</MAX_TASKS_PER_NODE>
-                <MAX_MPITASKS_PER_NODE>8</MAX_MPITASKS_PER_NODE>
-                <mpirun mpilib="openmpi">
+                <SUPPORTED_BY>cime-dev@ucar.edu</SUPPORTED_BY>
+                <MAX_TASKS_PER_NODE>$ENV{DOCKER_MAX_TASKS}</MAX_TASKS_PER_NODE>
+                <MAX_MPITASKS_PER_NODE>$ENV{DOCKER_MAX_TASKS}</MAX_MPITASKS_PER_NODE>
+                <mpirun mpilib="mpich">
                 <executable>mpiexec</executable>
                 <arguments>
                         <arg name="ntasks">-n {{ total_tasks }}</arg>
-                        <arg name="oversubscribe">--oversubscribe</arg>
+                        <arg name="bind">-bind-to none</arg>
                 </arguments>
                 </mpirun>
                 <module_system type="none" />
                 <RUNDIR>$CASEROOT/run</RUNDIR>
                 <EXEROOT>$CASEROOT/bld</EXEROOT>
                 <environment_variables>
-                        <env name="OMPI_ALLOW_RUN_AS_ROOT">1</env>
-                        <env name="OMPI_ALLOW_RUN_AS_ROOT_CONFIRM">1</env>
-                        <env name="NETCDF_C_PATH">/opt/conda</env>
-                        <env name="NETCDF_FORTRAN_PATH">/opt/conda</env>
+                        <env name="NETCDF_C_PATH">$ENV{PIXI_ENV_ROOT}/$ENV{CIME_MODEL}</env>
+                        <env name="NETCDF_FORTRAN_PATH">$ENV{PIXI_ENV_ROOT}/$ENV{CIME_MODEL}</env>
                 </environment_variables>
         </machine>
         ...
@@ -148,7 +146,7 @@ CCSM_CPRNC                  Location of the cprnc tool.
 PERL5LIB                    Perl library path.
 GMAKE                       GNU-compatible make tool.
 GMAKE_J                     Number of threads for gmake.
-BATCHED_BUILD               Optional, builds will be done through batch submissions
+BATCHED_BUILD               Optional, builds can be done through batch submissions
 CMAKE_BACKEND               Optional, tells CMake which backend to use
 TESTS                       List of tests to run on the machine.
 NTEST_PARALLEL_JOBS         Number of parallel jobs for testing.
@@ -265,6 +263,18 @@ env                         Can have multiple where the combination of ``name`` 
     
   <environment_variables compiler="" mpilib="">
         <env name="" source=""></env>
+  </environment_variables>
+
+An ``env`` element with no value, or whose value resolves to an empty string
+(for example, from an empty ``$ENV{...}`` or a ``$SHELL{...}`` command with
+no output), unsets the environment variable. This makes it possible to set
+a variable only when another one is available:
+
+.. code-block:: xml
+
+  <environment_variables>
+        <!-- Set PIO from MY_PIO if it is set; otherwise leave PIO unset -->
+        <env name="PIO">$SHELL{printenv MY_PIO || true}</env>
   </environment_variables>
 
 Resource Limits

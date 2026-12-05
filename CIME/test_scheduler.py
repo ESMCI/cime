@@ -8,45 +8,67 @@ phases. All other phases need to handle their own status because
 they can be run outside the context of TestScheduler.
 """
 
+import glob
+import logging
 import os
-import traceback, stat, threading, time, glob
+import re
+import stat
+import sys
+import threading
+import time
+import traceback
 from collections import OrderedDict
 
-from CIME.XML.standard_module_setup import *
-from CIME.get_tests import get_recommended_test_time, get_build_groups, is_perf_test
+from CIME.build import post_build
+from CIME.case import Case
+from CIME.config import Config
+from CIME.cs_status_creator import create_cs_status
+from CIME.get_tests import get_build_groups, get_recommended_test_time, is_perf_test
+from CIME.hist_utils import generate_teststatus
+from CIME.locked_files import lock_file
+from CIME.provenance import get_recommended_test_time_based_on_past
 from CIME.status import append_status, append_testlog
+from CIME.SystemTests.test_mods import find_test_mods
+from CIME.test_status import (
+    CORE_PHASES,
+    CREATE_NEWCASE_PHASE,
+    MODEL_BUILD_PHASE,
+    RUN_PHASE,
+    SETUP_PHASE,
+    SHAREDLIB_BUILD_PHASE,
+    SUBMIT_PHASE,
+    TEST_FAIL_STATUS,
+    TEST_PASS_STATUS,
+    TEST_PEND_STATUS,
+    TEST_RERUN_COMMENT,
+    TestStatus,
+    XML_PHASE,
+)
 from CIME.utils import (
     TESTS_FAILED_ERR_CODE,
-    parse_test_name,
+    CIMEError,
+    convert_to_seconds,
+    expect,
+    get_cime_default_driver,
+    get_cime_root,
     get_full_test_name,
     get_model,
-    convert_to_seconds,
-    get_cime_root,
-    get_src_root,
-    get_tools_path,
-    get_template_path,
     get_project,
+    get_src_root,
+    get_template_path,
     get_timestamp,
-    get_cime_default_driver,
-    CIMEError,
+    get_tools_path,
+    parse_test_name,
+    run_cmd,
 )
-from CIME.config import Config
-from CIME.test_status import *
-from CIME.XML.machines import Machines
-from CIME.XML.generic_xml import GenericXML
-from CIME.XML.env_test import EnvTest
-from CIME.XML.env_mach_pes import EnvMachPes
-from CIME.XML.files import Files
-from CIME.XML.component import Component
-from CIME.XML.tests import Tests
-from CIME.case import Case
 from CIME.wait_for_tests import wait_for_tests
-from CIME.provenance import get_recommended_test_time_based_on_past
-from CIME.locked_files import lock_file
-from CIME.cs_status_creator import create_cs_status
-from CIME.hist_utils import generate_teststatus
-from CIME.build import post_build
-from CIME.SystemTests.test_mods import find_test_mods
+from CIME.XML.component import Component
+from CIME.XML.env_mach_pes import EnvMachPes
+from CIME.XML.env_test import EnvTest
+from CIME.XML.files import Files
+from CIME.XML.generic_xml import GenericXML
+from CIME.XML.machines import Machines
+from CIME.XML.tests import Tests
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +236,7 @@ class TestScheduler(object):
         workflow=None,
         chksum=False,
         force_rebuild=False,
-        no_batch_build=False,
+        batch_build=False,
         ninja=False,
         gmake=False,
         driver=None,
@@ -258,9 +280,11 @@ class TestScheduler(object):
         if self._mpilib is not None:
             self._machobj.set_value("MPILIB", self._mpilib)
 
-        self._batched_build = self._machobj.get_value("BATCHED_BUILD")
-        if no_batch_build:
-            self._batched_build = False
+        self._batched_build = batch_build and self._machobj.get_value("BATCHED_BUILD")
+        if batch_build and not self._machobj.get_value("BATCHED_BUILD"):
+            logger.warning(
+                "You requested batched builds but that is not supported on the current machine (see BATCHED_BUILD)"
+            )
 
         # Compute cost on current node of doing the model build
         if self._batched_build:
@@ -324,7 +348,7 @@ class TestScheduler(object):
         if parallel_jobs is None:
             mach_parallel_jobs = self._machobj.get_value("NTEST_PARALLEL_JOBS")
             if mach_parallel_jobs is None:
-                mach_parallel_jobs = self._machobj.get_value("MAX_MPITASKS_PER_NODE")
+                mach_parallel_jobs = self._machobj.get_value("MAX_TASKS_PER_NODE")
             self._parallel_jobs = min(len(test_names), mach_parallel_jobs)
         else:
             self._parallel_jobs = parallel_jobs
@@ -481,7 +505,7 @@ class TestScheduler(object):
             self._build_groups = [tuple(self._tests.keys())]
         elif self._config.share_exes:
             # Any test that's in a shared-enabled suite with other tests should share exes
-            self._build_groups = get_build_groups(self._tests)
+            self._build_groups = get_build_groups(self._tests, machobj=self._machobj)
         else:
             self._build_groups = [(item,) for item in self._tests]
 
@@ -800,11 +824,7 @@ class TestScheduler(object):
         # Determine list of component classes that this coupler/driver knows how
         # to deal with. This list follows the same order as compset longnames follow.
         files = Files(comp_interface=driver)
-        ufs_driver = os.environ.get("UFS_DRIVER")
         attribute = None
-        if ufs_driver:
-            attribute = {"component": ufs_driver}
-
         drv_config_file = files.get_value("CONFIG_CPL_FILE", attribute=attribute)
 
         if driver == "nuopc" and not os.path.exists(drv_config_file):
@@ -1074,8 +1094,6 @@ class TestScheduler(object):
             return True, ""
 
         cmd = "./case.build --sharedlib-only"
-        if not self._batched_build:
-            cmd += " --no-batch-build"
         if self._ninja:
             cmd += " --ninja"
         elif self._gmake:
@@ -1125,6 +1143,9 @@ class TestScheduler(object):
         elif self._gmake:
             cmd += " --gmake"
 
+        if self._batched_build:
+            cmd += " --batch-build"
+
         # When BATCHED_BUILD is enabled and sharedlib builds are not serialized,
         # the sharedlib phase was skipped; run a full build (sharedlib + model)
         # here in a single batch job submission.
@@ -1134,8 +1155,6 @@ class TestScheduler(object):
             )
 
         cmd += " --model-only"
-        if not self._batched_build:
-            cmd += " --no-batch-build"
         return self._shell_cmd_for_phase(
             test, cmd, MODEL_BUILD_PHASE, from_dir=test_dir
         )

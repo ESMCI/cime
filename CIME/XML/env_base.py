@@ -1,10 +1,13 @@
 """
 Base class for env files.  This class inherits from EntryID.py
 """
-from CIME.XML.standard_module_setup import *
+
+import logging
+import os
+
+from CIME.utils import convert_to_type, expect
 from CIME.XML.entry_id import EntryID
 from CIME.XML.headers import Headers
-from CIME.utils import convert_to_type
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +121,12 @@ class EnvBase(EntryID):
         if hasattr(self, "_components"):
             # pylint: disable=attribute-defined-outside-init
             self._components = components
+
+    def get_components(self):
+        if hasattr(self, "_components"):
+            return self._components
+        else:
+            return None
 
     def check_if_comp_var(self, vid, attribute=None, node=None):
         comp = None

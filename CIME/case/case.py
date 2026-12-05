@@ -5,16 +5,24 @@ Wrapper around all env XML for a case.
 All interaction with and between the module files in XML/ takes place
 through the Case module.
 """
-from copy import deepcopy
+import getpass
+import glob
+import hashlib
+import logging
+import math
+import os
+import re
+import shutil
 import sys
-import glob, os, shutil, math, time, hashlib, socket, getpass
-from CIME.XML.standard_module_setup import *
+import socket
+import time
+from copy import deepcopy
 
 # pylint: disable=import-error,redefined-builtin
 from CIME import utils
 from CIME.config import Config
 from CIME.status import append_status
-from CIME.utils import expect, get_cime_root
+from CIME.utils import expect, get_cime_root, CESM_LIKE_MODELS
 from CIME.utils import convert_to_type, get_model, set_model
 from CIME.utils import get_project, get_charge_account, check_name
 from CIME.utils import get_current_commit, safe_copy, get_cime_default_driver
@@ -713,17 +721,7 @@ class Case(object):
 
         self.set_lookup_value("COMP_INTERFACE", self._comp_interface)
         if config.set_comp_root_dir_cpl:
-            if config.use_nems_comp_root_dir:
-                ufs_driver = os.environ.get("UFS_DRIVER")
-                attribute = None
-                if ufs_driver:
-                    attribute = {"component": "nems"}
-                comp_root_dir_cpl = files.get_value(
-                    "COMP_ROOT_DIR_CPL", attribute=attribute
-                )
-            else:
-                comp_root_dir_cpl = files.get_value("COMP_ROOT_DIR_CPL")
-
+            comp_root_dir_cpl = files.get_value("COMP_ROOT_DIR_CPL")
             self.set_lookup_value("COMP_ROOT_DIR_CPL", comp_root_dir_cpl)
 
         # Loop through all of the files listed in COMPSETS_SPEC_FILE and find the file
@@ -808,10 +806,11 @@ class Case(object):
         ):
             primary_component = "allactive"
         elif progcomps["LND"] and progcomps["OCN"] and progcomps["ICE"]:
+            # prognostic lnd, ocn and ice without a prognostic atm
             # this is a "J" compset
             primary_component = "allactive"
         elif progcomps["ATM"] and progcomps["OCN"] and progcomps["ICE"]:
-            # this is a ufs s2s compset
+            # prognostic atm, ocn and ice without a prognostic land
             primary_component = "allactive"
         elif progcomps["ATM"]:
             if "DOCN%SOM" in self._compsetname and progcomps["LND"]:
@@ -1532,10 +1531,12 @@ class Case(object):
         logger.info(" Grid is: {} ".format(self._gridname))
         logger.info(" Components in compset are: {} ".format(self._components))
 
-        if not test and not run_unsupported and self._cime_model == "cesm":
+        if not test and not run_unsupported and self._cime_model in CESM_LIKE_MODELS:
             if grid_name in science_support:
                 logger.info(
-                    "\nThis is a CESM scientifically supported compset at this resolution.\n"
+                    "\nThis is a {} scientifically supported compset at this resolution.\n".format(
+                        self._cime_model.upper()
+                    )
                 )
             else:
                 self._check_testlists(compset_alias, grid_name, files)
@@ -1548,7 +1549,10 @@ class Case(object):
         if project is not None:
             self.set_value("PROJECT", project)
         elif machobj.get_value("PROJECT_REQUIRED"):
-            expect(project is not None, "PROJECT_REQUIRED is true but no project found")
+            expect(
+                project is not None,
+                "This machine requires a project / account key, but none was set. Set one via the `--project` option to create_newcase/create_test or by setting the PROJECT environment variable.",
+            )
         # Get charge_account id if it exists
         charge_account = get_charge_account(machobj, project)
         if charge_account is not None:
@@ -1782,7 +1786,14 @@ class Case(object):
 
             srcroot = self.get_value("SRCROOT")
             customize_path = os.path.join(srcroot, "cime_config", "customize")
-            safe_copy(os.path.join(customize_path, "e3sm_compile_wrap.py"), casetools)
+            if os.path.isdir(customize_path):
+                for customize_file in os.listdir(customize_path):
+                    file_path = os.path.join(customize_path, customize_file)
+                    if os.path.isfile(file_path):
+                        destfile = os.path.join(casetools, customize_file)
+                        if os.path.islink(destfile):
+                            os.unlink(destfile)
+                        safe_copy(file_path, destfile)
 
         # add archive_metadata to the CASEROOT but only for CESM
         if config.copy_cesm_tools:
@@ -2161,15 +2172,14 @@ directory, NOT in this subdirectory."""
         )
 
     def set_model_version(self, model):
-        version = "unknown"
         srcroot = self.get_value("SRCROOT")
-        version = get_current_commit(True, srcroot, tag=(model == "cesm"))
+        version = get_current_commit(True, srcroot, tag=(model in CESM_LIKE_MODELS))
 
-        self.set_value("MODEL_VERSION", version)
-
-        if version != "unknown":
+        if version is not None:
+            self.set_value("MODEL_VERSION", version)
             logger.info("{} model version found: {}".format(model, version))
         else:
+            self.set_value("MODEL_VERSION", "unknown")
             logger.warning("WARNING: No {} Model version found.".format(model))
 
     def load_env(self, reset=False, job=None, verbose=False):
@@ -2602,7 +2612,10 @@ directory, NOT in this subdirectory."""
             loaded_envs = self.load_env(job=job_id, reset=True, verbose=False)
 
             for name, value in iter(sorted(loaded_envs, key=lambda x: x[0])):
-                write("      Setting Environment {}={}".format(name, value))
+                if value is None:
+                    write("      Unsetting Environment {}".format(name))
+                else:
+                    write("      Setting Environment {}={}".format(name, value))
 
             write("")
             write("    SUBMIT CMD:")

@@ -1,7 +1,9 @@
 """
 Interface to the env_build.xml file.  This class inherits from EnvBase
 """
-from CIME.XML.standard_module_setup import *
+
+import logging
+import os
 
 from CIME import utils
 from CIME.XML.env_base import EnvBase
@@ -17,6 +19,7 @@ class EnvBuild(EnvBase):
         """
         initialize an object interface to file env_build.xml in the case directory
         """
+        self._components = components
         schema = os.path.join(utils.get_schema_path(), "env_entry_id.xsd")
         self._caseroot = case_root
         EnvBase.__init__(self, case_root, infile, schema=schema, read_only=read_only)

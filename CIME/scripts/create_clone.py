@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 
+import re
+from argparse import RawTextHelpFormatter
+
+from CIME.case import Case
 from CIME.Tools.standard_script_setup import *
 from CIME.utils import expect
-from CIME.case import Case
-from argparse import RawTextHelpFormatter
-import re
 
 logger = logging.getLogger(__name__)
+
 
 ###############################################################################
 def parse_command_line(args):
@@ -49,6 +51,8 @@ def parse_command_line(args):
         nargs="*",
         help="Full pathname to a directory containing any combination of user_nl_* files "
         "\nand a shell_commands script (typically containing xmlchange commands). "
+        "\nA shell_commands_post_setup script may also be provided; it is run from the"
+        "\ncase directory when case.setup first completes and on each case.setup --reset."
         "\nThe directory can also contain an SourceMods/ directory with the same structure "
         "\nas would be found in a case directory."
         "\nIt can also contain a file named 'include_user_mods' which gives the path to"
@@ -144,9 +148,11 @@ def _main_func():
 
     if user_mods_dirs is not None:
         user_mods_dirs = [
-            os.path.abspath(one_user_mods_dir)
-            if os.path.isdir(one_user_mods_dir)
-            else one_user_mods_dir
+            (
+                os.path.abspath(one_user_mods_dir)
+                if os.path.isdir(one_user_mods_dir)
+                else one_user_mods_dir
+            )
             for one_user_mods_dir in user_mods_dirs
         ]
     nint = len(startval)

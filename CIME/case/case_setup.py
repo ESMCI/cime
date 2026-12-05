@@ -3,33 +3,139 @@ Library for case.setup.
 case_setup is a member of class Case from file case.py
 """
 
+import errno
+import logging
 import os
+import shutil
+import re
 
-from CIME.XML.standard_module_setup import *
-from CIME.config import Config
-from CIME.XML.machines import Machines
 from CIME.BuildTools.configure import (
-    generate_env_mach_specific,
     copy_depends_files,
+    generate_env_mach_specific,
 )
-from CIME.utils import (
-    get_batch_script_for_job,
-    safe_copy,
-    file_contains_python_function,
-    import_from_file,
-    copy_local_macros_to_dir,
-    batch_jobid,
-    run_cmd_no_fail,
-    CIMEError,
-)
-from CIME.status import run_and_log_case_status, append_case_status
-from CIME.test_status import *
-from CIME.locked_files import unlock_file, lock_file, check_lockedfiles
+from CIME.config import Config
 from CIME.gitinterface import GitInterface
-
-import errno, shutil
+from CIME.locked_files import check_lockedfiles, lock_file, is_locked, unlock_file
+from CIME.status import append_case_status, run_and_log_case_status
+from CIME.test_status import (
+    SETUP_PHASE,
+    TEST_FAIL_STATUS,
+    TEST_PASS_STATUS,
+    TEST_PEND_STATUS,
+    TestStatus,
+)
+from CIME.user_mod_support import SHELL_COMMANDS_POST_SETUP
+from CIME.utils import (
+    CIMEError,
+    batch_jobid,
+    copy_local_macros_to_dir,
+    expect,
+    file_contains_python_function,
+    get_batch_script_for_job,
+    import_from_file,
+    run_cmd_no_fail,
+    safe_copy,
+)
+from CIME.XML.machines import Machines
 
 logger = logging.getLogger(__name__)
+
+
+###############################################################################
+def _get_cmake_includes(cmake_file_path):
+    """
+    Extract include() statements from a cmake file.
+
+    Args:
+        cmake_file_path: Path to the cmake file to parse.
+
+    Returns:
+        List of include file paths found in the cmake file.
+    """
+    includes = []
+    if not os.path.isfile(cmake_file_path):
+        return includes
+
+    try:
+        with open(cmake_file_path, "r") as f:
+            content = f.read()
+    except (IOError, OSError):
+        return includes
+
+    # Match include() statements
+    # Handles: include(filename), include(${VAR}/filename), include(${VAR}), etc.
+    # We look for patterns like: include(...)
+    pattern = r"include\s*\(\s*([^)]+)\s*\)"
+    matches = re.findall(pattern, content, re.IGNORECASE)
+
+    for m in matches:
+        # Remove quotes if present
+        include_path = m.strip().strip('"').strip("'")
+
+        # Skip variable-only references (like ${CMAKE_MODULE_PATH})
+        # but keep mixed references (like ${VAR}/filename.cmake)
+        if "${" in include_path and not any(
+            include_path.endswith(ext) for ext in [".cmake", ".txt"]
+        ):
+            continue
+
+        # Replace simple variable references we can handle
+        include_path = include_path.replace("${CMAKE_CURRENT_SOURCE_DIR}", ".")
+        include_path = include_path.replace("${CMAKE_CURRENT_LIST_DIR}", ".")
+
+        includes.append(include_path)
+
+    return includes
+
+
+###############################################################################
+def _copy_cmake_includes_recursive(source_file_path, dest_dir, visited=None):
+    """
+    Recursively copy a cmake file and all its includes to the destination directory.
+
+    Args:
+        source_file_path: Path to the cmake file to copy (full path).
+        dest_dir: Destination directory for copied files.
+        visited: Set of already processed files to avoid infinite recursion.
+    """
+    if visited is None:
+        visited = set()
+
+    # Normalize the path
+    source_dir = os.path.dirname(source_file_path)
+    source_file_path = os.path.abspath(source_file_path)
+
+    # Check if already visited to avoid infinite recursion
+    if source_file_path in visited:
+        return
+
+    visited.add(source_file_path)
+
+    # Copy the current file if it exists and isn't already in destination
+    if os.path.isfile(source_file_path):
+        dest_file_path = os.path.join(dest_dir, os.path.basename(source_file_path))
+        if not os.path.exists(dest_file_path):
+            safe_copy(source_file_path, dest_dir)
+
+        # Get includes from this file
+        includes = _get_cmake_includes(source_file_path)
+
+        # Recursively process each include
+        for include in includes:
+            # Handle relative paths
+            if include.startswith("./"):
+                include = include[2:]
+
+            include_path = os.path.abspath(os.path.join(source_dir, include))
+            if (
+                not os.path.isfile(include_path)
+                and not os.path.splitext(include_path)[1]
+            ):
+                include_path += ".cmake"
+
+            # Check if file exists and is within or related to source_dir
+            if os.path.isfile(include_path):
+                _copy_cmake_includes_recursive(include_path, dest_dir, visited)
 
 
 ###############################################################################
@@ -143,7 +249,8 @@ def _create_macros_cmake(
     caseroot, cmake_macros_dir, mach_obj, compiler, case_cmake_path
 ):
     ###############################################################################
-    if not os.path.isfile(os.path.join(caseroot, "Macros.cmake")):
+    macros_cmake_path = os.path.join(caseroot, "Macros.cmake")
+    if not os.path.isfile(macros_cmake_path):
         safe_copy(os.path.join(cmake_macros_dir, "Macros.cmake"), caseroot)
 
     if not os.path.exists(case_cmake_path):
@@ -157,7 +264,7 @@ def _create_macros_cmake(
         "universal.cmake",
         os_ + ".cmake",
         compiler + ".cmake",
-        "{}_{}.cmake".format(compiler, os),
+        "{}_{}.cmake".format(os_, compiler),
         mach + ".cmake",
         "{}_{}.cmake".format(mach, compiler),
         deprecated,
@@ -169,12 +276,15 @@ def _create_macros_cmake(
         case_macro = os.path.join(case_cmake_path, macro)
         if not os.path.exists(case_macro):
             copied = False
+            copied_path = None
             if os.path.exists(mach_repo_macro):
                 safe_copy(mach_repo_macro, case_cmake_path)
                 copied = True
+                copied_path = mach_repo_macro
             elif os.path.exists(repo_macro):
                 safe_copy(repo_macro, case_cmake_path)
                 copied = True
+                copied_path = repo_macro
 
             if copied and macro == deprecated:
                 logger.warning(
@@ -182,7 +292,11 @@ def _create_macros_cmake(
                     "and should be replaced with the form MACHINE_COMPILER.cmake\n"
                 )
 
-    copy_depends_files(mach, mach_obj.machines_dir, caseroot, compiler)
+            # Recursively copy any includes from the copied file
+            if copied and copied_path and copied_path.endswith(".cmake"):
+                _copy_cmake_includes_recursive(copied_path, case_cmake_path)
+
+    copy_depends_files(mach, mach_obj.machines_dir, caseroot, compiler, os_)
 
 
 ###############################################################################
@@ -221,6 +335,39 @@ def _create_macros(
     copy_local_macros_to_dir(
         case_cmake_path, extra_machdir=case.get_value("EXTRA_MACHDIR")
     )
+
+
+###############################################################################
+def _run_post_setup_shell_commands(case, caseroot, reset=False):
+    ###############################################################################
+    """Run user_mods shell_commands_post_setup after case.setup completes.
+
+    The commands run the first time case.setup completes and again on every
+    reset (case.setup --reset, including the resets system tests perform
+    internally). A plain re-run of case.setup skips them. The executed file is
+    copied to LockedFiles as the record of having run; remove that copy to force
+    the commands to run on the next plain case.setup. create_clone copies the
+    hook but not that record, so each clone runs the commands on its own setup.
+    """
+    sc_file = os.path.join(caseroot, SHELL_COMMANDS_POST_SETUP)
+    if not os.path.isfile(sc_file):
+        return
+
+    if not reset and is_locked(SHELL_COMMANDS_POST_SETUP, caseroot):
+        logger.info(
+            "{} has already been run for this case, skipping (use case.setup --reset to run it again)".format(
+                SHELL_COMMANDS_POST_SETUP
+            )
+        )
+        return
+
+    # The commands may change xml files via xmlchange, so write out pending
+    # changes first and re-read everything afterwards.
+    case.flush()
+    unlock_file(SHELL_COMMANDS_POST_SETUP, caseroot)
+    run_cmd_no_fail(sc_file, from_dir=caseroot, verbose=True)
+    lock_file(SHELL_COMMANDS_POST_SETUP, caseroot)
+    case.read_xml()
 
 
 ###############################################################################
@@ -384,7 +531,13 @@ def _case_setup_impl(
             case.set_value("COST_PES", case.num_nodes * cost_per_node)
             threaded = case.get_build_threaded()
             case.set_value("BUILD_THREADED", threaded)
-            if threaded and case.total_tasks * case.thread_count > cost_per_node:
+            # TOTALPES counts cores.  With ESMF-aware threading every OpenMP
+            # thread is already counted as an MPI task in case.total_tasks, so
+            # the thread count used here is 1 and threads are not counted twice.
+            thread_count = case.get_env("mach_pes").get_batch_thread_count(
+                case.thread_count
+            )
+            if threaded and case.total_tasks * thread_count > cost_per_node:
                 smt_factor = max(
                     1.0, int(case.get_value("MAX_TASKS_PER_NODE") / cost_per_node)
                 )
@@ -393,14 +546,13 @@ def _case_setup_impl(
                     case.iotasks
                     + int(
                         (case.total_tasks - case.iotasks)
-                        * max(1.0, float(case.thread_count) / smt_factor)
+                        * max(1.0, float(thread_count) / smt_factor)
                     ),
                 )
             else:
                 case.set_value(
                     "TOTALPES",
-                    (case.total_tasks - case.iotasks) * case.thread_count
-                    + case.iotasks,
+                    (case.total_tasks - case.iotasks) * thread_count + case.iotasks,
                 )
 
             # ----------------------------------------------------------------------------------------------------------
@@ -432,9 +584,11 @@ def _case_setup_impl(
                 if ngpus_per_node >= 0:
                     case.set_value(
                         "NGPUS_PER_NODE",
-                        max(1, ngpus_per_node)
-                        if ngpus_per_node <= max_gpus_per_node
-                        else max_gpus_per_node,
+                        (
+                            max(1, ngpus_per_node)
+                            if ngpus_per_node <= max_gpus_per_node
+                            else max_gpus_per_node
+                        ),
                     )
             elif gpu_offload:
                 raise CIMEError(
@@ -529,6 +683,8 @@ def _case_setup_impl(
         if not non_local:
             env_module.save_all_env_info("software_environment.txt")
 
+        _run_post_setup_shell_commands(case, caseroot, reset=reset)
+
         logger.info(
             "You can now run './preview_run' to get more info on how your case will be run"
         )
@@ -601,8 +757,6 @@ def _create_case_repo(self, caseroot):
         append_case_status(
             "", "", "local git repository created", gitinterface=self._gitinterface
         )
-        # add all files in caseroot to local repository
-        self._gitinterface._git_command("add", "*")
     elif not self._gitinterface:
         append_case_status(
             "",

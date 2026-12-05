@@ -8,16 +8,14 @@ blessing of diffs.
 
 You may need to load modules for cprnc to work.
 """
+import argparse
+import os
+import sys
+
 from standard_script_setup import *
 
-from CIME.utils import expect
-from CIME.XML.machines import Machines
 from CIME.bless_test_results import bless_test_results
-
-import argparse
-import sys
-import os
-import logging
+from CIME.XML.machines import Machines
 
 _MACHINE = Machines()
 
@@ -139,6 +137,12 @@ def create_bless_options(parser):
 
     bless_group.add_argument(
         "--bless-perf", action="store_true", help="Bless both throughput and memory"
+    )
+
+    bless_group.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show what would be blessed without making any changes to baselines.",
     )
 
 

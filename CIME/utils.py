@@ -3,12 +3,27 @@ Common functions used by cime python scripts
 Warning: you cannot use CIME Classes in this module as it causes circular dependencies
 """
 
-import shlex
 import configparser
-import io, logging, gzip, sys, os, time, re, shutil, glob, string, random, importlib, fnmatch
+import errno
+import filecmp
+import fnmatch
+import glob
+import gzip
+import importlib
 import importlib.util
-import errno, signal, warnings, filecmp
+import io
+import logging
+import os
+import random
+import re
+import shlex
+import shutil
+import signal
 import stat as statlib
+import string
+import sys
+import time
+import warnings
 from argparse import Action
 from contextlib import contextmanager
 
@@ -155,7 +170,7 @@ class EnvironmentContext(object):
 #
 # Canonical definition lives in CIME.core.exceptions; re-exported here
 # for backward compatibility.
-from CIME.core.exceptions import CIMEError  # noqa: F401
+from CIME.core.exceptions import CIMEError, CimeTimeoutError  # noqa: F401
 
 
 def expect(condition, error_msg, exc_type=CIMEError, error_prefix="ERROR:"):
@@ -230,7 +245,7 @@ def _read_cime_config_file():
     """
     READ the config file in ~/.cime, this file may contain
     [main]
-    CIME_MODEL=e3sm,cesm,ufs
+    CIME_MODEL=e3sm,cesm,noresm
     PROJECT=someprojectnumber
     """
     allowed_sections = ("main", "create_test")
@@ -499,11 +514,70 @@ def set_model(model):
     cime_config.set("main", "CIME_MODEL", model)
 
 
+# Models that share CESM's directory layout, tagging conventions and build
+# configuration, and are therefore treated identically where CIME branches on
+# the model name.
+CESM_LIKE_MODELS = ("cesm", "noresm")
+
+
+MODEL_ID_FILE = ".cime_model_id"
+
+
+def _model_from_srcroot(srcroot):
+    """
+    Return the model declared in $SRCROOT/.cime_model_id, or None.
+
+    A checkout may declare which CIME model it is with a one line file at the
+    top of the repository holding the model name, e.g. a NorESM checkout
+    contains "noresm".  Blank lines and # comments are ignored.
+    """
+    model_id_file = os.path.join(srcroot, MODEL_ID_FILE)
+
+    if not os.path.isfile(model_id_file):
+        return None
+
+    model = None
+
+    # The file may contain comment lines and blank lines, e.g.
+    #
+    #     # this checkout is NorESM
+    #     noresm
+    #
+    # so drop any '#' comment and surrounding whitespace from each line and
+    # take the first line that still has something left on it.
+    with open(model_id_file) as fd:
+        for line in fd:
+            line = line.split("#", 1)[0].strip()
+
+            if line:
+                model = line
+                break
+
+    if model is None:
+        return None
+
+    cime_models = get_all_cime_models()
+
+    expect(
+        model in cime_models,
+        "model '{}' declared in {} not recognized. The acceptable values "
+        "of CIME_MODEL currently are {}".format(model, model_id_file, cime_models),
+    )
+
+    return model
+
+
 def get_model():
     """
     Get the currently configured model value
-    The CIME_MODEL env variable may or may not be set
 
+    A model declared in $SRCROOT/.cime_model_id wins over everything else.
+    Otherwise the CIME_MODEL env variable is used if set, then ~/.cime/config,
+    then the layout of the checkout.
+
+    >>> import tempfile
+    >>> _prev_srcroot = os.environ.get("SRCROOT")
+    >>> os.environ["SRCROOT"] = tempfile.mkdtemp()
     >>> os.environ["CIME_MODEL"] = "garbage"
     >>> get_model() # doctest:+ELLIPSIS +IGNORE_EXCEPTION_DETAIL
     Traceback (most recent call last):
@@ -518,7 +592,31 @@ def get_model():
     >>> get_model()
     'e3sm'
     >>> reset_cime_config()
+    >>> if _prev_srcroot is None:
+    ...     del os.environ["SRCROOT"]
+    ... else:
+    ...     os.environ["SRCROOT"] = _prev_srcroot
     """
+    srcroot = get_src_root()
+
+    # an explicit declaration in the checkout wins over the environment,
+    # ~/.cime/config and the layout based guesses below
+    model = _model_from_srcroot(srcroot)
+
+    if model is not None:
+        env_model = os.environ.get("CIME_MODEL")
+
+        if env_model is not None and env_model != model:
+            logger.warning(
+                "Ignoring CIME_MODEL={} from the environment, {} declares {}".format(
+                    env_model, MODEL_ID_FILE, model
+                )
+            )
+
+        set_model(model)
+
+        return model
+
     model = os.environ.get("CIME_MODEL")
     cime_models = get_all_cime_models()
     if model in cime_models:
@@ -538,16 +636,10 @@ def get_model():
 
     # One last try
     if model is None:
-        srcroot = get_src_root()
-
         if os.path.isfile(os.path.join(srcroot, "bin", "git-fleximod")):
             model = "cesm"
         elif os.path.isfile(os.path.join(srcroot, "Externals.cfg")):
             model = "cesm"
-            with open(os.path.join(srcroot, "Externals.cfg")) as fd:
-                for line in fd:
-                    if re.search("ufs", line):
-                        model = "ufs"
         else:
             model = "e3sm"
         # This message interfers with the correct operation of xmlquery
@@ -828,33 +920,47 @@ def run_cmd(
     env["PYTHONPATH"] = ":".join(filter(None, cime_pythonpath))
     env["CIMEROOT"] = f"{get_cime_root()}"
 
-    if timeout:
-        with Timeout(timeout):
-            proc = subprocess.Popen(
-                cmd,
-                shell=shell,
-                stdout=arg_stdout,
-                stderr=arg_stderr,
-                stdin=stdin,
-                cwd=from_dir,
-                executable=executable,
-                env=env,
-            )
+    proc = subprocess.Popen(
+        cmd,
+        shell=shell,
+        start_new_session=timeout is not None,  # creates a process group
+        stdout=arg_stdout,
+        stderr=arg_stderr,
+        stdin=stdin,
+        cwd=from_dir,
+        executable=executable,
+        env=env,
+    )
 
-            output, errput = proc.communicate(input_str)
-    else:
-        proc = subprocess.Popen(
-            cmd,
-            shell=shell,
-            stdout=arg_stdout,
-            stderr=arg_stderr,
-            stdin=stdin,
-            cwd=from_dir,
-            executable=executable,
-            env=env,
-        )
-
+    timed_out = False
+    if timeout is None:
         output, errput = proc.communicate(input_str)
+    else:
+        # If timeouts are on, things are much more complicated. The subprocess is its
+        # own process group so we can use killpg, which should ensure that everything
+        # gets killed when there's a timeout. However, this means SIGINT and SIGTERM
+        # signals going to the parent process (this program) will not be seen by the
+        # subprocess, so we have to handle those here via managed_signals.
+        try:
+            with managed_signals():
+                output, errput = proc.communicate(input_str, timeout=timeout)
+        except (subprocess.TimeoutExpired, ProcessInterrupted):
+            # To be nice, we first try to kill the subprocess in a way that it can
+            # handle the signal and cleanup. We allow it 30 seconds to stop before
+            # killing it decisively.
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                output, errput = proc.communicate(timeout=30)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass  # Group already exited
+                output, errput = proc.communicate()
+            except ProcessLookupError:
+                output, errput = proc.communicate()
+
+            timed_out = True
 
     # In Python3, subprocess.communicate returns bytes. We want to work with strings
     # as much as possible, so we convert bytes to string (which is unicode in py3) via
@@ -882,6 +988,10 @@ def run_cmd(
         arg_stdout.close()  # pylint: disable=no-member
     if isinstance(arg_stderr, io.IOBase) and arg_stderr is not arg_stdout:
         arg_stderr.close()  # pylint: disable=no-member
+
+    # Timed-out procs should never appear to have succeeded
+    if stat == 0 and timed_out:
+        stat = 1
 
     if verbose != False and (verbose or logger.isEnabledFor(logging.DEBUG)):
         if stat != 0:
@@ -1227,7 +1337,8 @@ def get_full_test_name(
 
 def get_current_branch(repo=None):
     """
-    Return the name of the current branch for a repository
+    Return the name of the current branch for a repository.
+    Returns None if there's any problem.
 
     >>> if "GIT_BRANCH" in os.environ:
     ...     get_current_branch() is not None
@@ -1245,7 +1356,12 @@ def get_current_branch(repo=None):
             branch = branch.replace("origin/", "", 1)
         return branch
     else:
-        stat, output, _ = run_cmd("git symbolic-ref HEAD", from_dir=repo)
+        try:
+            stat, output, _ = run_cmd("git symbolic-ref HEAD", from_dir=repo)
+        except Exception:
+            output = None
+            stat = 1
+
         if stat != 0:
             return None
         else:
@@ -1255,20 +1371,26 @@ def get_current_branch(repo=None):
 def get_current_commit(short=False, repo=None, tag=False):
     """
     Return the sha1 of the current HEAD commit
+    Returns None if there's any problem.
 
     >>> get_current_commit() is not None
     True
     """
-    if tag:
-        rc, output, _ = run_cmd(
-            "git describe --tags $(git log -n1 --pretty='%h')", from_dir=repo
-        )
-    else:
-        rc, output, _ = run_cmd(
-            "git rev-parse {} HEAD".format("--short" if short else ""), from_dir=repo
-        )
+    try:
+        if tag:
+            rc, output, _ = run_cmd(
+                "git describe --tags $(git log -n1 --pretty='%h')", from_dir=repo
+            )
+        else:
+            rc, output, _ = run_cmd(
+                "git rev-parse {} HEAD".format("--short" if short else ""),
+                from_dir=repo,
+            )
+    except Exception:
+        output = None
+        rc = 1
 
-    return output if rc == 0 else "unknown"
+    return output if rc == 0 else None
 
 
 def get_model_config_location_within_cime(model=None):
@@ -1319,11 +1441,17 @@ def start_buffering_output():
 def match_any(item, re_counts):
     """
     Return true if item matches any regex in re_counts' keys. Increments
-    count if a match was found.
+    count if a match was found. Note, this does a regex search, not a strict
+    match.
     """
     for regex_str in re_counts:
-        regex = re.compile(regex_str)
-        if regex.match(item):
+        # Translate regex errors into CIMEErrors
+        try:
+            regex = re.compile(regex_str)
+        except re.error as e:
+            raise CIMEError(f"BAD REGEX: '{regex_str}', error: {e}") from None
+
+        if regex.search(item):
             re_counts[regex_str] += 1
             return True
 
@@ -1334,16 +1462,21 @@ def get_current_submodule_status(recursive=False, repo=None):
     """
     Return the sha1s of the current currently checked out commit for each submodule,
     along with the submodule path and the output of git describe for the SHA-1.
+    Returns None if there's any problem.
 
     >>> get_current_submodule_status() is not None
     True
     """
-    rc, output, _ = run_cmd(
-        "git submodule status {}".format("--recursive" if recursive else ""),
-        from_dir=repo,
-    )
+    try:
+        rc, output, _ = run_cmd(
+            "git submodule status {}".format("--recursive" if recursive else ""),
+            from_dir=repo,
+        )
+    except Exception:
+        rc = 1
+        output = None
 
-    return output if rc == 0 else "unknown"
+    return output if rc == 0 else None
 
 
 def copy_globs(globs_to_copy, output_directory, lid=None):
@@ -2219,24 +2352,6 @@ def transform_vars(text, case=None, subgroup=None, overrides=None, default=None)
     return text
 
 
-def wait_for_unlocked(filepath):
-    locked = True
-    file_object = None
-    while locked:
-        try:
-            buffer_size = 8
-            # Opening file in append mode and read the first 8 characters.
-            file_object = open(filepath, "a", buffer_size)
-            if file_object:
-                locked = False
-        except IOError:
-            locked = True
-            time.sleep(1)
-        finally:
-            if file_object:
-                file_object.close()
-
-
 def gunzip_existing_file(filepath):
     with gzip.open(filepath, "rb") as fd:
         return fd.read()
@@ -2558,12 +2673,13 @@ class Timeout(object):
     Provided None as seconds makes this class a no-op
     """
 
-    def __init__(self, seconds, action=None):
+    def __init__(self, seconds, name="unnamed", action=None):
         self._seconds = seconds
+        self._name = name
         self._action = action if action is not None else self._handle_timeout
 
     def _handle_timeout(self, *_):
-        raise RuntimeError("Timeout expired")
+        raise RuntimeError(f"Timeout '{self._name}' of {self._seconds} expired")
 
     def __enter__(self):
         if self._seconds is not None:
@@ -2718,20 +2834,138 @@ def add_flag_to_cmd(flag, val):
     return "{}{}{}".format(flag, separator, str(val).strip())
 
 
-def is_comp_standalone(case):
+def compset_lacks_cpl_log(case):
     """
-    Test if the case is a single component standalone
-    such as FKESSLER
+    Test if, based on the compset, this case lacks a cpl log file. For some models, this
+    is true for single component standalone configurations such as FKESSLER.
+
+    Returns a 2-element tuple, where the first element is a boolean specifying whether
+    this case lacks a cpl log file, and the second element is the single active component
+    in this standalone configuration (for a return value of True) or None (for a return
+    value of False).
+
+    This is meant to agree with logic in CMEPS (in buildnml and buildexe) that has special
+    handling of these standalone configurations: the mediator (CPL component) is not
+    included in these standalone configurations, so we need some extra logic in CIME to
+    avoid looking for a mediator log file.
+
+    To agree with the CMEPS logic: A case is *not* considered standalone if its one
+    non-stub component is a data component.
+
+    If the standalone_compset_lacks_cpl_log config variable is False, this always returns
+    (False, None).
     """
-    stubcnt = 0
+    from CIME.config import Config
+
+    if not Config.instance().standalone_compset_lacks_cpl_log:
+        return False, None
+
     classes = case.get_values("COMP_CLASSES")
-    model = "cpl"
+    model = None
+    model_is_data_comp = False
+    non_stub_count = 0
     for comp in classes:
-        if case.get_value("COMP_{}".format(comp)) == "s{}".format(comp.lower()):
-            stubcnt = stubcnt + 1
-        else:
+        if comp == "CPL":
+            continue
+        comp_value = case.get_value("COMP_{}".format(comp))
+        if comp_value != "s{}".format(comp.lower()):
+            non_stub_count = non_stub_count + 1
             model = comp.lower()
-    numclasses = len(classes)
-    if stubcnt >= numclasses - 2:
+            model_is_data_comp = comp_value == "d{}".format(comp.lower())
+    if non_stub_count == 1 and not model_is_data_comp:
         return True, model
     return False, None
+
+
+_CIME_LOCK_DIR_NAME = "cime_utils_distributed_dir_lock"
+
+
+@contextmanager
+def distributed_dir_lock(dir_path, poll_interval=0.2, timeout=None):
+    """
+    An atomic directory-based distributed lock for shared network filesystems.
+
+    :param dir_path: Path to the directory you want to lock. Only this directory will be locked
+    :param poll_interval: Time (seconds) to wait between retry attempts.
+    :param timeout: Maximum time (seconds) to wait for lock acquisition before raising TimeoutError.
+    """
+    start_time = time.time()
+    acquired = False
+
+    lock_dir_path = os.path.join(dir_path, _CIME_LOCK_DIR_NAME)
+
+    while True:
+        try:
+            # os.mkdir is atomic over network filesystems (NFS, SMB, EFS)
+            os.mkdir(lock_dir_path)
+            acquired = True
+            break
+        except FileExistsError:
+            # Check if we have timed out while waiting
+            if timeout is not None and (time.time() - start_time) > timeout:
+                raise CimeTimeoutError(  # pylint: disable=raise-missing-from
+                    f"Failed to acquire lock at {lock_dir_path} within {timeout} seconds. It's possible that a process crashed while holding the lock and this directory will need to be manually removed."
+                )
+
+            # Lock is busy; wait and try again
+            time.sleep(poll_interval)
+
+    try:
+        # Pass control back to the 'with' block
+        yield
+    finally:
+        # This block ALWAYS runs, even if the code inside the 'with' statement crashes
+        if acquired:
+            try:
+                os.rmdir(lock_dir_path)
+            except FileNotFoundError:
+                # Handle edge case where lock was manually cleaned up externally
+                pass
+
+
+class SectionTimer:
+    def __init__(self, name):
+        self.name = name
+        self.start = None
+        self.elapsed = None
+
+    def __enter__(self):
+        self.start = time.perf_counter()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.elapsed = time.perf_counter() - self.start
+        print(f"[Timer] {self.name} took {self.elapsed:.4f} seconds")
+
+
+class ProcessInterrupted(Exception):
+    pass
+
+
+@contextmanager
+def managed_signals():
+    """
+    Context manager that handles only signal registration and default restoration.
+    Useful for handling signal interruptions as exceptions.
+    """
+
+    def handle_shutdown_signal(signum, frame):
+        # Raising an exception breaks Python out of the blocking C-level communicate() call
+        raise ProcessInterrupted()
+
+    # 1. Save original handlers
+    original_sigint = signal.getsignal(signal.SIGINT)
+    original_sigterm = signal.getsignal(signal.SIGTERM)
+
+    # 2. Register custom handlers
+    signal.signal(signal.SIGINT, handle_shutdown_signal)
+    signal.signal(signal.SIGTERM, handle_shutdown_signal)
+
+    try:
+        # Run whatever code is inside the 'with' block
+        yield
+
+    finally:
+        # 3. Always restore original signal handlers on exit
+        signal.signal(signal.SIGINT, original_sigint)
+        signal.signal(signal.SIGTERM, original_sigterm)

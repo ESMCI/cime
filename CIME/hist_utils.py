@@ -2,23 +2,24 @@
 Functions for actions pertaining to history files.
 """
 
+import filecmp
 import logging
 import os
 import re
-import filecmp
 import shutil
 
-from CIME.XML.standard_module_setup import *
 from CIME.config import Config
+from CIME.core.exceptions import CIMEError
 from CIME.test_status import TEST_NO_BASELINES_COMMENT, TEST_STATUS_FILENAME
 from CIME.utils import (
+    SharedArea,
+    expect,
     get_current_commit,
     get_timestamp,
-    safe_copy,
-    SharedArea,
     parse_test_name,
+    run_cmd,
+    safe_copy,
 )
-from CIME.core.exceptions import CIMEError
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ COMPARISON_FAILURE_COMMENT_OPTIONS = COMPARISON_COMMENT_OPTIONS - set(
 )
 
 NO_HIST_TESTS = ["IRT", "PFS", "TSC"]
-ALL_HIST_TESTS = ["MVK", "MVKO", "PGN", "TSC"]
+ALL_HIST_TESTS = ["MVK", "MVKO", "PGN", "TSC", "RCS"]
 
 
 def _iter_model_file_substrs(case):
@@ -337,16 +338,12 @@ def _compare_hists(
             model, hists1, hists2, suffix1, suffix2
         )
         for item in one_not_two:
-            if "initial" in item:
-                continue
             comments += "    File '{}' {} in '{}' with suffix '{}'\n".format(
                 item, NO_COMPARE, from_dir2, suffix2
             )
             all_success = False
 
         for item in two_not_one:
-            if "initial" in item:
-                continue
             comments += "    File '{}' {} in '{}' with suffix '{}'\n".format(
                 item, NO_ORIGINAL, from_dir1, suffix1
             )

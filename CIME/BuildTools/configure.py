@@ -15,20 +15,22 @@ respectively. These can be changed by setting the environment variables
 COMPILER, MPILIB, and DEBUG, respectively.
 """
 
-from CIME.XML.standard_module_setup import *
+import glob
+import logging
+import os
+import shutil
+
+from CIME.build import CmakeTmpBuildDir
 from CIME.utils import (
+    copy_local_macros_to_dir,
     expect,
-    safe_copy,
     get_model,
     get_src_root,
+    safe_copy,
     stringify_bool,
-    copy_local_macros_to_dir,
 )
 from CIME.XML.env_mach_specific import EnvMachSpecific
 from CIME.XML.files import Files
-from CIME.build import CmakeTmpBuildDir
-
-import shutil, glob
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +87,8 @@ def configure(
 
         if form == "Makefile":
             # Use the cmake macros to generate the make macros
-            cmake_args = " -DOS={} -DMACH={} -DCOMPILER={} -DDEBUG={} -DMPILIB={} -Dcompile_threaded={} -DCASEROOT={}".format(
+            srcroot = get_src_root()
+            cmake_args = " -DOS={} -DMACH={} -DCOMPILER={} -DDEBUG={} -DMPILIB={} -Dcompile_threaded={} -DCASEROOT={} -DSRCROOT={srcroot} -DSRC_ROOT={srcroot}".format(
                 sysos,
                 machobj.get_machine_name(),
                 compiler,
@@ -93,6 +96,7 @@ def configure(
                 mpilib,
                 stringify_bool(threaded),
                 output_dir,
+                srcroot=srcroot,
             )
 
             with CmakeTmpBuildDir(macroloc=output_dir) as cmaketmp:
@@ -102,7 +106,11 @@ def configure(
                 fd.write(output)
 
     copy_depends_files(
-        machobj.get_machine_name(), machobj.machines_dir, output_dir, compiler
+        machobj.get_machine_name(),
+        machobj.machines_dir,
+        output_dir,
+        compiler,
+        sysos,
     )
     generate_env_mach_specific(
         output_dir,
@@ -118,7 +126,7 @@ def configure(
     )
 
 
-def copy_depends_files(machine_name, machines_dir, output_dir, compiler):
+def copy_depends_files(machine_name, machines_dir, output_dir, compiler, os_name=None):
     """
     Copy any system or compiler Depends files if they do not exist in the output directory
     If there is a match for Depends.machine_name.compiler copy that and ignore the others
@@ -126,7 +134,12 @@ def copy_depends_files(machine_name, machines_dir, output_dir, compiler):
     # Note, the cmake build system does not stop if Depends.mach.compiler.cmake is found
     makefiles_done = False
     both = "{}.{}".format(machine_name, compiler)
-    for suffix in [both, machine_name, compiler]:
+    suffixes = [both, machine_name]
+    # Note: E3SM does not set OS, so os_name may be None or empty
+    if os_name:
+        suffixes.extend(["{}.{}".format(os_name, compiler), os_name])
+    suffixes.append(compiler)
+    for suffix in suffixes:
         for extra_suffix in ["", ".cmake"]:
             if extra_suffix == "" and makefiles_done:
                 continue
@@ -155,6 +168,7 @@ class FakeCase(object):
             "PIO_VERSION": 2,
             "GPU_TYPE": gpu_type,
             "BUILD_THREADED": threading,
+            "ESMF_AWARE_THREADING": False,
             "MODEL": get_model(),
             "SRCROOT": get_src_root(),
         }

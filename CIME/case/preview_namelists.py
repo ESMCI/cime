@@ -3,9 +3,12 @@ API for preview namelist
 create_dirs and create_namelists are members of Class case from file case.py
 """
 
-from CIME.XML.standard_module_setup import *
-from CIME.utils import import_and_run_sub_or_cmd, safe_copy
-import time, glob
+import glob
+import logging
+import os
+import time
+
+from CIME.utils import expect, import_and_run_sub_or_cmd, safe_copy
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +94,7 @@ def create_namelists(self, component=None):
             compname = "drv"
         else:
             compname = self.get_value("COMP_{}".format(model_str.upper()))
-        if component is None or component == model_str or compname == "ufsatm":
+        if component is None or component == model_str:
             cmd = os.path.join(config_dir, "buildnml")
             logger.info("Create namelist for component {}".format(compname))
             import_and_run_sub_or_cmd(
@@ -103,7 +106,21 @@ def create_namelists(self, component=None):
                 compname,
                 case=self,
             )
-
+            pio_typename = self.get_value("PIO_TYPENAME_{}".format(model_str.upper()))
+            pio_netcdf_format = self.get_value(
+                "PIO_NETCDF_FORMAT_{}".format(model_str.upper())
+            )
+            bad_pio_combo = (
+                pio_typename is not None
+                and "4" in pio_typename
+                and pio_netcdf_format == "64bit_data"
+            )
+            expect(
+                not bad_pio_combo,
+                "pio_typename {} is not compatible with pio_netcdf_format {}".format(
+                    pio_typename, pio_netcdf_format
+                ),
+            )
         logger.debug(
             "Finished creating component namelists, component {} models = {}".format(
                 component, models

@@ -2,12 +2,14 @@
 CIME FUNIT test. This class inherits from SystemTestsCommon. It runs
 the fortran unit tests; grid and compset are ignored.
 """
-from CIME.XML.standard_module_setup import *
-from CIME.SystemTests.system_tests_common import SystemTestsCommon
+
+import logging
+import os
+
 from CIME.build import post_build
 from CIME.status import append_testlog
-from CIME.utils import get_cime_root
-from CIME.test_status import *
+from CIME.SystemTests.system_tests_common import SystemTestsCommon
+from CIME.utils import expect, get_cime_root, run_cmd
 
 logger = logging.getLogger(__name__)
 
@@ -74,10 +76,8 @@ class FUNIT(SystemTestsCommon):
     # Funit is a bit of an oddball test since it's not really running the E3SM model
     # We need to override some methods to make the core infrastructure work.
 
-    def _generate_baseline(self):
-        with self._test_status:
-            self._test_status.set_status(GENERATE_PHASE, TEST_PASS_STATUS)
+    def generate_baseline_phase(self):
+        return True, "skip", "skip"
 
-    def _compare_baseline(self):
-        with self._test_status:
-            self._test_status.set_status(BASELINE_PHASE, TEST_PASS_STATUS)
+    def compare_baseline_phase(self):
+        return True, "skip", "skip"

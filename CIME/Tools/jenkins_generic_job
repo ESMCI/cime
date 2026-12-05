@@ -10,9 +10,10 @@ ensures that the batch system is left in a clean state.
 from standard_script_setup import *
 
 import CIME.wait_for_tests
-from CIME.utils import expect
-from CIME.XML.machines import Machines
 from CIME.jenkins_generic_job import jenkins_generic_job
+from CIME.utils import expect, convert_to_seconds
+from CIME.XML.machines import Machines
+
 
 ###############################################################################
 def parse_command_line(args, description):
@@ -81,6 +82,12 @@ OR
         "--no-batch",
         action="store_true",
         help="Do not use batch system even if on batch machine",
+    )
+
+    parser.add_argument(
+        "--batch-build",
+        action="store_true",
+        help="Enable batched builds if the machine supports them",
     )
 
     parser.add_argument(
@@ -214,6 +221,26 @@ OR
         help="Override the coupler driver used by create_test (e.g. mct, nuopc).",
     )
 
+    parser.add_argument(
+        "--use-existing-test-id",
+        help="Process the pre-existing test results identified by this test-id "
+        "instead of running create_test. The results must already exist under "
+        "the scratch-root test area.",
+    )
+
+    parser.add_argument(
+        "--timeout",
+        default="23:00:00",
+        help="Maximum time to wait for tests to complete. Default is "
+        "23 hours. If the timeout is exceeded, this job stops waiting, cancels any "
+        "outstanding batch jobs, reports the results gathered so far, and exits with "
+        "a failure status. The configured timeout and the time remaining at each "
+        "stage are logged with a TIMEOUT prefix. This is "
+        "useful for very long jobs where Jenkins may be unable to signal a timeout "
+        "itself, e.g. if the network connection to the agent is dropped. Set this to "
+        "zero to have no timeout. You can use babylonian (HH:MM:SS) or raw seconds.",
+    )
+
     args = CIME.utils.parse_args_and_handle_standard_logging_options(args, parser)
 
     if args.no_submit:
@@ -237,6 +264,12 @@ OR
         ),
         "Does not make sense to use --cdash-project without --submit-to-cdash",
     )
+
+    # Convert time to raw seconds
+    try:
+        args.timeout = convert_to_seconds(args.timeout)
+    except (ValueError, CIME.utils.CIMEError):
+        parser.error("--timeout must be raw seconds or HH:MM:SS")
 
     machine = Machines(machine=args.machine)
 
@@ -265,6 +298,7 @@ OR
         args.generate_baselines,
         args.submit_to_cdash,
         args.no_batch,
+        args.batch_build,
         args.baseline_name,
         args.cdash_build_name,
         args.cdash_project,
@@ -289,6 +323,8 @@ OR
         args.jenkins_id,
         args.queue,
         args.driver,
+        args.use_existing_test_id,
+        args.timeout,
     )
 
 
@@ -299,6 +335,7 @@ def _main_func(description):
         generate_baselines,
         submit_to_cdash,
         no_batch,
+        batch_build,
         baseline_name,
         cdash_build_name,
         cdash_project,
@@ -323,6 +360,8 @@ def _main_func(description):
         jenkins_id,
         queue,
         driver,
+        use_existing_test_id,
+        timeout,
     ) = parse_command_line(sys.argv, description)
 
     sys.exit(
@@ -331,6 +370,7 @@ def _main_func(description):
             generate_baselines,
             submit_to_cdash,
             no_batch,
+            batch_build,
             baseline_name,
             cdash_build_name,
             cdash_project,
@@ -355,6 +395,8 @@ def _main_func(description):
             jenkins_id,
             queue,
             driver,
+            use_existing_test_id,
+            timeout,
         )
         else CIME.utils.TESTS_FAILED_ERR_CODE
     )

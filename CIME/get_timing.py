@@ -5,11 +5,14 @@ Library for implementing getTiming tool which gets timing
 information from a run.
 """
 
-from CIME.XML.standard_module_setup import *
-from CIME.utils import safe_copy
-from CIME.status import append_case_status
+import datetime
+import glob
+import logging
+import os
+import re
 
-import datetime, re
+from CIME.status import append_case_status
+from CIME.utils import expect, safe_copy
 
 logger = logging.getLogger(__name__)
 
@@ -651,8 +654,7 @@ class _TimingParser:
 
         self.write("\n")
         self.write(
-            "Runs Time in total seconds, seconds/model-day, and"
-            " model-years/wall-day \n"
+            "Runs Time in total seconds, seconds/model-day, and model-years/wall-day \n"
         )
         self.write(
             "CPL Run Time represents time in CPL pes alone, "
@@ -937,11 +939,17 @@ class _TimingParser:
 def get_timing(case, lid):
     parser = _TimingParser(case, lid)
     parser.getTiming()
-    if case._gitinterface:
-        case._gitinterface._git_command("add", "*." + lid)
+    _report_timing_files(case.get_value("CASEROOT"), case._gitinterface, lid)
+
+
+def _report_timing_files(caseroot, gitinterface, lid):
+    timing_files = glob.glob(os.path.join(caseroot, "timing", "*." + lid))
+    if not timing_files:
+        return
+    # append_case_status git adds and commits the timing files
     append_case_status(
-        "",
-        "",
+        "",  # phase: none, CaseStatus gets only the message
+        "",  # status: none
         msg="Timing files created for run {}".format(lid),
-        gitinterface=case._gitinterface,
+        gitinterface=gitinterface,
     )

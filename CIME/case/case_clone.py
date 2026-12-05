@@ -1,12 +1,23 @@
 """
 create_clone is a member of the Case class from file case.py
 """
-import os, glob, shutil
-from CIME.XML.standard_module_setup import *
-from CIME.utils import expect, check_name, safe_copy, get_model
+
+import glob
+import logging
+import os
+import shutil
+
+from CIME.utils import (
+    CESM_LIKE_MODELS,
+    check_name,
+    expect,
+    get_cime_root,
+    get_model,
+    safe_copy,
+)
 from CIME.simple_compare import compare_files
 from CIME.locked_files import lock_file
-from CIME.user_mod_support import apply_user_mods
+from CIME.user_mod_support import apply_user_mods, SHELL_COMMANDS_POST_SETUP
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +62,10 @@ def create_clone(
         )
 
     # *** create case object as deepcopy of clone object ***
-    if os.path.isdir(os.path.join(newcase_cimeroot, "share")) and get_model() == "cesm":
+    if (
+        os.path.isdir(os.path.join(newcase_cimeroot, "share"))
+        and get_model() in CESM_LIKE_MODELS
+    ):
         srcroot = newcase_cimeroot
     else:
         srcroot = os.path.join(newcase_cimeroot, "..")
@@ -153,6 +167,12 @@ def create_clone(
 
         for item in files:
             safe_copy(item, newcaseroot)
+
+        # copy the collected post-setup hook so the clone's own case.setup runs it;
+        # its LockedFiles execution marker is intentionally not carried over
+        post_setup_hook = os.path.join(cloneroot, SHELL_COMMANDS_POST_SETUP)
+        if os.path.isfile(post_setup_hook):
+            safe_copy(post_setup_hook, newcaseroot)
 
         # copy SourceMod and Buildconf files
         # if symlinks exist, copy rather than follow links

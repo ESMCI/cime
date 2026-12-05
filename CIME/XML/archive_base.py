@@ -1,9 +1,13 @@
 """
 Base class for archive files.  This class inherits from generic_xml.py
 """
-from CIME.XML.standard_module_setup import *
+
+import logging
+import os
+import re
+
+from CIME.utils import convert_to_type, expect
 from CIME.XML.generic_xml import GenericXML
-from CIME.utils import convert_to_type
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +161,13 @@ class ArchiveBase(GenericXML):
         for ext in extensions:
             if ext.endswith("$") and has_suffix:
                 ext = ext[:-1]
-            string = model + r"\d?_?(\d{4})?(_d\d{2})?\." + ext
+            # The first part of this regex forces the model name to appear
+            # either at the start of the string or following a '.', '-' or '_'.
+            # Without this, re.search would find the model name anywhere in the
+            # file name, so a model whose name is a substring of another model's
+            # name (e.g. "eam" within "scream") would match the other model's
+            # history files.
+            string = r"(?:^|[\.\-_])" + model + r"\d?_?(\d{4})?(_d\d{2})?\." + ext
             if has_suffix:
                 if not suffix in string:
                     string += r"\." + suffix + "$"

@@ -26,27 +26,30 @@ Script to create, build and run CIME tests. This script can:
 If this tool is missing any feature that you need, please add an issue on
 https://github.com/ESMCI/cime
 """
-from CIME.Tools.standard_script_setup import *
-from CIME import get_tests
-from CIME.test_scheduler import TestScheduler, RUN_PHASE
-from CIME import utils
-from CIME.utils import (
-    expect,
-    convert_to_seconds,
-    compute_total_time,
-    convert_to_babylonian_time,
-    run_cmd_no_fail,
-    get_cime_config,
-)
-from CIME.config import Config
-from CIME.XML.machines import Machines
-from CIME.case import Case
-from CIME.test_utils import get_tests_from_xml
+
+import argparse
+import glob
+import math
 from argparse import RawTextHelpFormatter
 
-import argparse, math, glob
+from CIME import get_tests, utils
+from CIME.case import Case
+from CIME.config import Config
+from CIME.test_scheduler import RUN_PHASE, TestScheduler
+from CIME.test_utils import get_tests_from_xml
+from CIME.Tools.standard_script_setup import *
+from CIME.utils import (
+    compute_total_time,
+    convert_to_babylonian_time,
+    convert_to_seconds,
+    expect,
+    get_cime_config,
+    run_cmd_no_fail,
+)
+from CIME.XML.machines import Machines
 
 logger = logging.getLogger(__name__)
+
 
 ###############################################################################
 def parse_command_line(args, description):
@@ -103,10 +106,10 @@ def parse_command_line(args, description):
     )
 
     parser.add_argument(
-        "--no-batch-build",
+        "--batch-build",
         action="store_true",
-        help="Disable batched builds (BATCHED_BUILD) even if the machine enables"
-        "\nthem by default. Builds will run interactively on the login node.",
+        help="Enable batched builds (BATCHED_BUILD) if the machine supports them."
+        "\nBuilds will be submitted to the batch system. Disabled by default.",
     )
 
     parser.add_argument(
@@ -771,14 +774,6 @@ def parse_command_line(args, description):
         dot_count = name.count(".")
         expect(dot_count > 1 and dot_count <= 4, "Invalid test Name, '{}'".format(name))
 
-    # for e3sm, sort by walltime
-    if model_config.sort_tests:
-        if args.walltime is None:
-            # Longest tests should run first
-            test_names.sort(key=get_tests.key_test_time, reverse=True)
-        else:
-            test_names.sort()
-
     return (
         test_names,
         test_extra_data,
@@ -788,7 +783,7 @@ def parse_command_line(args, description):
         args.no_build,
         args.no_setup,
         args.no_batch,
-        args.no_batch_build,
+        args.batch_build,
         args.test_root,
         args.baseline_root,
         args.clean,
@@ -954,7 +949,7 @@ def create_test(
     no_build,
     no_setup,
     no_batch,
-    no_batch_build,
+    batch_build,
     test_root,
     baseline_root,
     clean,
@@ -1005,7 +1000,7 @@ def create_test(
         no_build=no_build,
         no_setup=no_setup,
         no_batch=no_batch,
-        no_batch_build=no_batch_build,
+        batch_build=batch_build,
         test_root=test_root,
         test_id=test_id,
         baseline_root=baseline_root,
@@ -1109,7 +1104,7 @@ def _main_func(description=None):
         no_build,
         no_setup,
         no_batch,
-        no_batch_build,
+        batch_build,
         test_root,
         baseline_root,
         clean,
@@ -1167,7 +1162,7 @@ def _main_func(description=None):
             no_build,
             no_setup,
             no_batch,
-            no_batch_build,
+            batch_build,
             test_root,
             baseline_root,
             clean,

@@ -1,8 +1,117 @@
-import CIME.wait_for_tests
-from CIME.utils import expect, run_cmd_no_fail
-from CIME.case import Case
+import functools
+import glob
+import logging
+import os
+import re
+import shutil
+import signal
+import sys
+import tarfile
+import threading
+import time
 
-import os, shutil, glob, signal, logging, threading, sys, re, tarfile, time
+import CIME.wait_for_tests
+from CIME.case import Case
+from CIME.utils import expect, run_cmd_no_fail, Timeout, convert_to_babylonian_time
+
+
+###############################################################################
+class JobTimeout(object):
+    ###############################################################################
+    """
+    Tracks the wall-clock budget of a jenkins_generic_job run.
+
+    Keeps the user informed of how much of the budget each stage has left and
+    records whether the budget ran out so a timed-out job is reported clearly
+    and never reported as a success.
+
+    Args:
+        seconds: Total budget in seconds, or None for no limit.
+        clock: Callable returning the current time in seconds. Defaults to
+            ``time.time``; injectable for testing.
+    """
+
+    def __init__(self, seconds, clock=None):
+        self._seconds = seconds
+        self._clock = clock if clock is not None else time.time
+        self._start = self._clock()
+        self.expired_stage = None
+
+    @property
+    def enabled(self):
+        return self._seconds is not None
+
+    @property
+    def timed_out(self):
+        return self.expired_stage is not None
+
+    def elapsed(self):
+        return int(self._clock() - self._start)
+
+    def time_left(self):
+        """Return the seconds remaining, or None if there is no timeout."""
+        if not self.enabled:
+            return None
+
+        return int(self._seconds - (self._clock() - self._start))
+
+    def describe(self):
+        if not self.enabled:
+            return "no timeout"
+
+        deadline = time.strftime(
+            "%Y-%m-%d %H:%M:%S", time.localtime(self._start + self._seconds)
+        )
+        return f"{self._seconds} seconds ({convert_to_babylonian_time(self._seconds)}), deadline {deadline}"
+
+    def log_status(self, stage):
+        """Log the elapsed and remaining time as ``stage`` begins."""
+        if self.enabled:
+            logging.info(
+                f"TIMEOUT: starting {stage} with {self.elapsed()}s elapsed, "
+                f"{max(self.time_left(), 0)}s remaining of {self._seconds}s"
+            )
+        else:
+            logging.info(
+                f"TIMEOUT: starting {stage} with {self.elapsed()}s elapsed, no timeout configured"
+            )
+
+    def expire(self, stage, *_):
+        """
+        Record that the budget ran out during ``stage`` and tell wait_for_tests
+        to stop waiting. Usable as a signal handler via functools.partial.
+        """
+        if self.timed_out:
+            return
+
+        self.expired_stage = stage
+        logging.warning(
+            f"TIMEOUT: job timeout of {self._seconds}s ({convert_to_babylonian_time(self._seconds)}) "
+            f"exceeded during {stage} after {self.elapsed()}s. Tests that have not finished "
+            "will be reported as failures and any outstanding batch jobs will be cancelled."
+        )
+        CIME.wait_for_tests.SIGNAL_RECEIVED = True
+
+    def handler(self, stage):
+        """Return a SIGALRM-compatible callable that expires the budget during ``stage``."""
+        return functools.partial(self.expire, stage)
+
+    def log_summary(self):
+        """Log the final timeout outcome. Returns True if the job timed out."""
+        if self.timed_out:
+            logging.warning(
+                f"TIMEOUT: this job exceeded its timeout of {self._seconds}s "
+                f"({convert_to_babylonian_time(self._seconds)}) during {self.expired_stage}. "
+                "Results are incomplete and the job is reported as FAILED. Tests left in "
+                "PEND above did not finish before the timeout."
+            )
+        elif self.enabled:
+            logging.info(
+                f"TIMEOUT: job finished in {self.elapsed()}s, within its timeout of {self._seconds}s"
+            )
+
+        return self.timed_out
+
 
 ##############################################################################
 def cleanup_queue(test_root, test_id):
@@ -10,16 +119,14 @@ def cleanup_queue(test_root, test_id):
     """
     Delete all jobs left in the queue
     """
-    for teststatus_file in glob.iglob("{}/*{}*/TestStatus".format(test_root, test_id)):
+    for teststatus_file in glob.iglob(f"{test_root}/*{test_id}*/TestStatus"):
         case_dir = os.path.dirname(teststatus_file)
         with Case(case_dir, read_only=True) as case:
             jobmap = case.get_job_info()
             jobkills = []
             for jobname, jobid in jobmap.items():
                 logging.warning(
-                    "Found leftover batch job {} ({}) that need to be deleted".format(
-                        jobid, jobname
-                    )
+                    f"Found leftover batch job {jobid} ({jobname}) that need to be deleted"
                 )
                 jobkills.append(jobid)
 
@@ -40,11 +147,9 @@ def delete_old_test_data(
     ###############################################################################
     # Remove old dirs
     for clutter_area in [scratch_root, test_root, run_area, build_area, archive_area]:
-        for old_file in glob.glob(
-            "{}/*{}*{}*".format(clutter_area, mach_comp, test_id_root)
-        ):
+        for old_file in glob.glob(f"{clutter_area}/*.{mach_comp}.*{test_id_root}*"):
             if avoid_test_id not in old_file:
-                logging.info("TEST ARCHIVER: removing {}".format(old_file))
+                logging.info(f"TEST ARCHIVER: removing {old_file}")
                 if os.path.isdir(old_file):
                     shutil.rmtree(old_file)
                 else:
@@ -52,9 +157,7 @@ def delete_old_test_data(
 
             else:
                 logging.info(
-                    "TEST ARCHIVER: leaving case {} due to avoiding test id {}".format(
-                        old_file, avoid_test_id
-                    )
+                    f"TEST ARCHIVER: leaving case {old_file} due to avoiding test id {avoid_test_id}"
                 )
 
 
@@ -64,9 +167,12 @@ def scan_for_test_ids(old_test_archive, mach_comp, test_id_root):
     results = set([])
     test_id_re = re.compile(".+[.]([^.]+)")
     for item in glob.glob(
-        "{}/{}/*{}*{}*".format(old_test_archive, "old_cases", mach_comp, test_id_root)
+        f"{old_test_archive}/old_cases/*.{mach_comp}.*{test_id_root}*"
     ):
         filename = os.path.basename(item)
+        if filename.endswith(".tar.gz"):
+            filename = filename[: -len(".tar.gz")]
+
         the_match = test_id_re.match(filename)
         if the_match:
             test_id = the_match.groups()[0]
@@ -91,32 +197,28 @@ def archive_old_test_data(
     bytes_allowed = gb_allowed * 1000000000
     expect(
         bytes_allowed > 0,
-        "Machine {} does not support test archiving".format(machine.get_machine_name()),
+        f"Machine {machine.get_machine_name()} does not support test archiving",
     )
 
     # Remove old cs.status, cs.submit. I don't think there's any value to leaving these around
     # or archiving them
-    for old_cs_file in glob.glob("{}/cs.*.{}[0-9]*".format(test_root, test_id_root)):
+    for old_cs_file in glob.glob(f"{test_root}/cs.*.{test_id_root}[0-9]*"):
         if avoid_test_id not in old_cs_file:
-            logging.info("TEST ARCHIVER: Removing {}".format(old_cs_file))
+            logging.info(f"TEST ARCHIVER: Removing {old_cs_file}")
             os.remove(old_cs_file)
 
     # Remove the old CTest XML, same reason as above
     if os.path.isdir("Testing"):
-        logging.info(
-            "TEST ARCHIVER: Removing {}".format(os.path.join(os.getcwd(), "Testing"))
-        )
+        logging.info(f"TEST ARCHIVER: Removing {os.path.join(os.getcwd(), 'Testing')}")
         shutil.rmtree("Testing")
 
     if not os.path.exists(old_test_archive):
         os.mkdir(old_test_archive)
 
     # Archive old data by looking at old test cases
-    for old_case in glob.glob(
-        "{}/*{}*{}[0-9]*".format(test_root, mach_comp, test_id_root)
-    ):
+    for old_case in glob.glob(f"{test_root}/*.{mach_comp}.*{test_id_root}[0-9]*"):
         if avoid_test_id not in old_case:
-            logging.info("TEST ARCHIVER: archiving case {}".format(old_case))
+            logging.info(f"TEST ARCHIVER: archiving case {old_case}")
             exeroot, rundir, archdir = run_cmd_no_fail(
                 "./xmlquery EXEROOT RUNDIR DOUT_S_ROOT --value", from_dir=old_case
             ).split(",")
@@ -130,9 +232,7 @@ def archive_old_test_data(
                 if os.path.exists(the_dir):
                     start_time = time.time()
                     logging.info(
-                        "TEST ARCHIVER:   archiving {} to {}".format(
-                            the_dir, os.path.join(old_test_archive, target_area)
-                        )
+                        f"TEST ARCHIVER:   archiving {the_dir} to {os.path.join(old_test_archive, target_area)}"
                     )
                     if not os.path.exists(os.path.join(old_test_archive, target_area)):
                         os.mkdir(os.path.join(old_test_archive, target_area))
@@ -142,7 +242,7 @@ def archive_old_test_data(
                         os.path.join(
                             old_test_archive,
                             target_area,
-                            "{}.tar.gz".format(old_case_name),
+                            f"{old_case_name}.tar.gz",
                         ),
                         "w:gz",
                     ) as tfd:
@@ -159,56 +259,44 @@ def archive_old_test_data(
 
                     end_time = time.time()
                     logging.info(
-                        "TEST ARCHIVER:   archiving {} took {} seconds".format(
-                            the_dir, int(end_time - start_time)
-                        )
+                        f"TEST ARCHIVER:   archiving {the_dir} took {int(end_time - start_time)} seconds"
                     )
 
         else:
             logging.info(
-                "TEST ARCHIVER: leaving case {} due to avoiding test id {}".format(
-                    old_case, avoid_test_id
-                )
+                f"TEST ARCHIVER: leaving case {old_case} due to avoiding test id {avoid_test_id}"
             )
 
     # Check size of archive
     bytes_of_old_test_data = int(
-        run_cmd_no_fail("du -sb {}".format(old_test_archive)).split()[0]
+        run_cmd_no_fail(f"du -sb {old_test_archive}").split()[0]
     )
     if bytes_of_old_test_data > bytes_allowed:
         logging.info(
-            "TEST ARCHIVER: Too much test data, {}GB (actual) > {}GB (limit)".format(
-                bytes_of_old_test_data / 1000000000, bytes_allowed / 1000000000
-            )
+            f"TEST ARCHIVER: Too much test data, {bytes_of_old_test_data / 1000000000}GB (actual) > {bytes_allowed / 1000000000}GB (limit)"
         )
         old_test_ids = scan_for_test_ids(old_test_archive, mach_comp, test_id_root)
         for old_test_id in sorted(old_test_ids):
-            logging.info(
-                "TEST ARCHIVER:   Removing old data for test {}".format(old_test_id)
-            )
+            logging.info(f"TEST ARCHIVER:   Removing old data for test {old_test_id}")
             for item in ["old_cases", "old_builds", "old_runs", "old_archives"]:
                 for dir_to_rm in glob.glob(
-                    "{}/{}/*{}*{}*".format(
-                        old_test_archive, item, mach_comp, old_test_id
-                    )
+                    f"{old_test_archive}/{item}/*.{mach_comp}.*{old_test_id}*"
                 ):
-                    logging.info("TEST ARCHIVER:     Removing {}".format(dir_to_rm))
+                    logging.info(f"TEST ARCHIVER:     Removing {dir_to_rm}")
                     if os.path.isdir(dir_to_rm):
                         shutil.rmtree(dir_to_rm)
                     else:
                         os.remove(dir_to_rm)
 
             bytes_of_old_test_data = int(
-                run_cmd_no_fail("du -sb {}".format(old_test_archive)).split()[0]
+                run_cmd_no_fail(f"du -sb {old_test_archive}").split()[0]
             )
             if bytes_of_old_test_data < bytes_allowed:
                 break
 
     else:
         logging.info(
-            "TEST ARCHIVER: Test data is within accepted bounds, {}GB (actual) < {}GB (limit)".format(
-                bytes_of_old_test_data / 1000000000, bytes_allowed / 1000000000
-            )
+            f"TEST ARCHIVER: Test data is within accepted bounds, {bytes_of_old_test_data / 1000000000}GB (actual) < {bytes_allowed / 1000000000}GB (limit)"
         )
 
 
@@ -228,7 +316,7 @@ def handle_old_test_data(
     )  # Assumes XXX/archive/$CASE
     old_test_archive = os.path.join(scratch_root, "old_test_archive")
 
-    mach_comp = "{}_{}".format(machine.get_machine_name(), compiler)
+    mach_comp = f"{machine.get_machine_name()}_{compiler}"
 
     try:
         archive_old_test_data(
@@ -241,9 +329,7 @@ def handle_old_test_data(
         )
     except Exception:
         logging.warning(
-            "TEST ARCHIVER: Archiving of old test data FAILED: {}\nDeleting data instead".format(
-                sys.exc_info()[1]
-            )
+            f"TEST ARCHIVER: Archiving of old test data FAILED: {sys.exc_info()[1]}\nDeleting data instead"
         )
         delete_old_test_data(
             mach_comp,
@@ -262,6 +348,7 @@ def jenkins_generic_job(
     generate_baselines,
     submit_to_cdash,
     no_batch,
+    batch_build,
     baseline_name,
     arg_cdash_build_name,
     cdash_project,
@@ -286,16 +373,26 @@ def jenkins_generic_job(
     jenkins_id,
     queue,
     driver,
+    use_existing_test_id,
+    timeout=82800,
 ):
     ###############################################################################
     """
-    Return True if all tests passed
+    Return True if all tests passed.
+
+    The run is bounded by ``timeout`` seconds (0 for no limit). Progress against
+    the budget is logged with a ``TIMEOUT:`` prefix at each stage. If the budget
+    is exhausted, create_test is killed and/or wait_for_tests stops waiting,
+    outstanding batch jobs are cancelled, the partial results are reported and
+    False is returned.
     """
     use_batch = machine.has_batch_system() and not no_batch
     test_suite = machine.get_value("TESTS")
     proxy = machine.get_value("PROXY")
     test_suite = test_suite if arg_test_suite is None else arg_test_suite
     test_root = os.path.join(scratch_root, "J")
+    job_timeout = JobTimeout(None if timeout == 0 else timeout)
+    logging.info(f"TIMEOUT: job timeout is {job_timeout.describe()}")
 
     if use_batch:
         batch_system = machine.get_value("BATCH_SYSTEM")
@@ -327,83 +424,103 @@ def jenkins_generic_job(
 
     if jenkins_id is not None:
         test_id_root = jenkins_id
-        test_id = "%s%s" % (test_id_root, CIME.utils.get_timestamp("%y%m%d_%H%M%S"))
+        test_id = f"{test_id_root}{CIME.utils.get_timestamp('%y%m%d_%H%M%S')}"
     else:
-        test_id_root = "J{}{}".format(
-            baseline_name.capitalize(), test_suite.replace("e3sm_", "").capitalize()
+        test_id_root = f"J{baseline_name.capitalize()}{test_suite.replace('e3sm_', '').capitalize()}"
+        test_id = f"{test_id_root}{CIME.utils.get_timestamp()}"
+
+    # In use-existing mode we process pre-existing results identified by the
+    # provided test-id, so we must neither invent a new test-id nor disturb any
+    # on-disk data via the archiver.
+    if use_existing_test_id is not None:
+        test_id = use_existing_test_id
+        archiver_thread = None
+    else:
+        archiver_thread = threading.Thread(
+            target=handle_old_test_data,
+            daemon=True,
+            args=(machine, compiler, test_id_root, scratch_root, test_root, test_id),
         )
-        test_id = "%s%s" % (test_id_root, CIME.utils.get_timestamp())
-    archiver_thread = threading.Thread(
-        target=handle_old_test_data,
-        args=(machine, compiler, test_id_root, scratch_root, test_root, test_id),
-    )
-    archiver_thread.start()
+        archiver_thread.start()
 
     #
     # Set up create_test command and run it
     #
+    if use_existing_test_id is None:
+        create_test_args = [
+            test_suite,
+            f"--test-root {test_root}",
+            f"-t {test_id}",
+            f"--machine {machine.get_machine_name()}",
+            f"--compiler {compiler}",
+        ]
+        if generate_baselines:
+            create_test_args.append("-g -b " + real_baseline_name)
+        elif baseline_compare:
+            create_test_args.append("-c -b " + real_baseline_name)
 
-    create_test_args = [
-        test_suite,
-        "--test-root %s" % test_root,
-        "-t %s" % test_id,
-        "--machine %s" % machine.get_machine_name(),
-        "--compiler %s" % compiler,
-    ]
-    if generate_baselines:
-        create_test_args.append("-g -b " + real_baseline_name)
-    elif baseline_compare:
-        create_test_args.append("-c -b " + real_baseline_name)
+        if scratch_root != machine.get_value("CIME_OUTPUT_ROOT"):
+            create_test_args.append("--output-root=" + scratch_root)
 
-    if scratch_root != machine.get_value("CIME_OUTPUT_ROOT"):
-        create_test_args.append("--output-root=" + scratch_root)
+        if no_batch:
+            create_test_args.append("--no-batch")
 
-    if no_batch:
-        create_test_args.append("--no-batch")
+        if batch_build:
+            create_test_args.append("--batch-build")
 
-    if parallel_jobs is not None:
-        create_test_args.append("-j {:d}".format(parallel_jobs))
+        if parallel_jobs is not None:
+            create_test_args.append(f"-j {parallel_jobs:d}")
 
-    if walltime is not None:
-        create_test_args.append("--walltime " + walltime)
+        if walltime is not None:
+            create_test_args.append("--walltime " + walltime)
 
-    if baseline_root is not None:
-        create_test_args.append("--baseline-root " + baseline_root)
+        if baseline_root is not None:
+            create_test_args.append("--baseline-root " + baseline_root)
 
-    if pes_file is not None:
-        create_test_args.append("--pesfile " + pes_file)
+        if pes_file is not None:
+            create_test_args.append("--pesfile " + pes_file)
 
-    if queue is not None:
-        create_test_args.append("--queue " + queue)
+        if queue is not None:
+            create_test_args.append("--queue " + queue)
 
-    if save_timing:
-        create_test_args.append("--save-timing")
+        if save_timing:
+            create_test_args.append("--save-timing")
 
-    if driver is not None:
-        create_test_args.append("--driver " + driver)
+        if driver is not None:
+            create_test_args.append("--driver " + driver)
 
-    create_test_cmd = "./create_test " + " ".join(create_test_args)
+        create_test_cmd = "./create_test " + " ".join(create_test_args)
 
-    if not CIME.wait_for_tests.SIGNAL_RECEIVED:
+        job_timeout.log_status("create_test")
         create_test_stat = CIME.utils.run_cmd(
             create_test_cmd,
             from_dir=CIME.utils.get_scripts_root(),
             verbose=True,
             arg_stdout=None,
             arg_stderr=None,
+            timeout=job_timeout.time_left(),
         )[0]
+        # run_cmd kills create_test once the budget is spent, so an exhausted
+        # budget here means create_test was cut short
+        time_left = job_timeout.time_left()
+        if time_left is not None and time_left <= 0:
+            job_timeout.expire("create_test")
+        elif create_test_stat in [-signal.SIGKILL, -signal.SIGTERM]:
+            logging.warning(
+                f"create_test was terminated by signal {signal.Signals(-create_test_stat).name} "
+                f"after {job_timeout.elapsed()}s, before the job timeout expired"
+            )
+
         # Create_test should have either passed, detected failing tests, or timed out
         expect(
-            create_test_stat in [0, CIME.utils.TESTS_FAILED_ERR_CODE, -signal.SIGTERM],
-            "Create_test script FAILED with error code '{:d}'!".format(
-                create_test_stat
-            ),
+            create_test_stat
+            in [0, CIME.utils.TESTS_FAILED_ERR_CODE, -signal.SIGKILL, -signal.SIGTERM],
+            f"Create_test script FAILED with unexpected error code '{create_test_stat:d}'!",
         )
 
     #
     # Wait for tests
     #
-
     if submit_to_cdash:
         cdash_build_name = (
             "_".join([test_suite, baseline_name, compiler])
@@ -415,34 +532,74 @@ def jenkins_generic_job(
 
     os.environ["CIME_MACHINE"] = machine.get_machine_name()
 
+    mach_comp = f"{machine.get_machine_name()}_{compiler}"
+    globstr = f"{test_root}/*.{mach_comp}.*{test_id}/TestStatus"
     if submit_to_cdash:
         logging.info(
-            "To resubmit to dashboard: wait_for_tests {}/*{}/TestStatus --no-wait -b {}".format(
-                test_root, test_id, cdash_build_name
-            )
+            f"To resubmit to dashboard: wait_for_tests {globstr} --no-wait -b {cdash_build_name}"
         )
 
-    tests_passed = CIME.wait_for_tests.wait_for_tests(
-        glob.glob("{}/*{}/TestStatus".format(test_root, test_id)),
-        no_wait=not use_batch,  # wait if using queue
-        check_throughput=check_throughput,
-        check_memory=check_memory,
-        ignore_namelists=ignore_namelists,
-        ignore_diffs=ignore_diffs,
-        ignore_memleak=ignore_memleak,
-        cdash_build_name=cdash_build_name,
-        cdash_project=cdash_project,
-        cdash_build_group=cdash_build_group,
-        update_success=update_success,
+    glob_matches = glob.glob(globstr)
+    expect(
+        glob_matches,
+        f"{globstr} didn't match anything?"
+        + (
+            " The job timed out during create_test before any test case was created."
+            if job_timeout.timed_out
+            else ""
+        ),
     )
 
+    time_left = job_timeout.time_left()
+    if time_left is not None and time_left <= 0 or CIME.wait_for_tests.SIGNAL_RECEIVED:
+        # We have already timed out, no point in arming another alarm
+        job_timeout.expire("wait_for_tests")
+        time_left = None
+        CIME.wait_for_tests.SIGNAL_RECEIVED = True
+
+    job_timeout.log_status("wait_for_tests")
+
+    # Run wait_for_tests
+    with Timeout(time_left, action=job_timeout.handler("wait_for_tests")):
+        no_wait = not use_batch or CIME.wait_for_tests.SIGNAL_RECEIVED
+        tests_passed = CIME.wait_for_tests.wait_for_tests(
+            glob.glob(globstr),
+            no_wait=no_wait,  # wait if using queue and not timed out
+            check_throughput=check_throughput,
+            check_memory=check_memory,
+            ignore_namelists=ignore_namelists,
+            ignore_diffs=ignore_diffs,
+            ignore_memleak=ignore_memleak,
+            cdash_build_name=cdash_build_name,
+            cdash_project=cdash_project,
+            cdash_build_group=cdash_build_group,
+            update_success=update_success,
+        )
+
+    # Cleanup queue if this is a batch machine and we timed out or were signaled
     if use_batch and CIME.wait_for_tests.SIGNAL_RECEIVED:
-        # Cleanup
+        logging.info(f"Cancelling any outstanding batch jobs for test id {test_id}")
         cleanup_queue(test_root, test_id)
 
-    if not CIME.wait_for_tests.SIGNAL_RECEIVED:
-        logging.info("TEST ARCHIVER: Waiting for archiver thread")
-        archiver_thread.join()
-        logging.info("TEST ARCHIVER: Waiting for archiver finished")
+    # If there is time remaining and the archiver has not finished, we can wait for it.
+    if archiver_thread is not None and not CIME.wait_for_tests.SIGNAL_RECEIVED:
+        time_left = job_timeout.time_left()
+        if time_left is None or time_left > 0:
+            job_timeout.log_status("archiver wait")
+            try:
+                with Timeout(time_left, name="archiver wait"):
+                    logging.info("TEST ARCHIVER: Waiting for archiver thread")
+                    archiver_thread.join()
+                    logging.info("TEST ARCHIVER: Waiting for archiver finished")
+            except RuntimeError:
+                # The archiver only tidies old test data, so this does not affect
+                # the results of this job
+                logging.warning(
+                    f"TIMEOUT: gave up waiting for the archiver thread after {job_timeout.elapsed()}s; "
+                    "old test data may be left partially archived and will be retried next run"
+                )
+
+    if job_timeout.log_summary():
+        return False
 
     return tests_passed

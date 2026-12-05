@@ -1,21 +1,20 @@
 import re
-import unittest
 import tempfile
+import unittest
 from contextlib import ExitStack
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 from CIME.bless_test_results import (
-    bless_test_results,
-    _bless_throughput,
     _bless_memory,
+    _bless_throughput,
     bless_history,
     bless_namelists,
+    bless_test_results,
     is_hist_bless_needed,
 )
 from CIME.test_status import ALL_PHASES, GENERATE_PHASE
 from CIME.tests import utils as test_utils
-from CIME.core.exceptions import CIMEError
 
 
 class TestUnitBlessTestResults(unittest.TestCase):
@@ -1015,7 +1014,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         )
 
         assert not needed
-        assert broken_blesses == [("SMS.f19_g16.A", "test did not pass")]
+        assert broken_blesses == [("SMS.f19_g16.A", "test did not pass (SKIP)")]
 
     def test_is_bless_needed_generate_fail(self):
         ts = mock.MagicMock()
@@ -1064,7 +1063,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         )
 
         assert not needed
-        assert broken_blesses == [("SMS.f19_g16.A", "run phase did not pass")]
+        assert broken_blesses == [("SMS.f19_g16.A", "run phase did not pass (SKIP)")]
 
     def test_is_bless_needed_no_run_phase(self):
         ts = mock.MagicMock()
@@ -1077,7 +1076,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         )
 
         assert not needed
-        assert broken_blesses == [("SMS.f19_g16.A", "no run phase")]
+        assert broken_blesses == [("SMS.f19_g16.A", "no run phase (SKIP)")]
 
     def test_is_bless_needed(self):
         ts = mock.MagicMock()

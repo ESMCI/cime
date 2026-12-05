@@ -1,4 +1,5 @@
-import os, re
+import os
+import re
 
 from CIME.utils import expect
 

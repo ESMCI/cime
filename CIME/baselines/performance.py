@@ -1,10 +1,11 @@
-import os
 import glob
-import re
 import gzip
 import logging
+import os
+import re
+
 from CIME.config import Config
-from CIME.utils import expect, get_src_root, get_current_commit, get_timestamp
+from CIME.utils import expect, get_current_commit, get_src_root, get_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -578,6 +579,7 @@ def _format_baseline(value):
         Baseline entry.
     """
     commit_hash = get_current_commit(repo=get_src_root())
+    commit_hash = "unknown" if commit_hash is None else commit_hash
 
     timestamp = get_timestamp(timestamp_format="%Y-%m-%d_%H:%M:%S")
 

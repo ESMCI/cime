@@ -6,6 +6,10 @@
 Script to create a new CIME Case Control System (CSS) experimental case.
 """
 
+from argparse import RawTextHelpFormatter
+
+from CIME.case import Case
+from CIME.config import Config
 from CIME.Tools.standard_script_setup import *
 from CIME.utils import (
     expect,
@@ -13,11 +17,9 @@ from CIME.utils import (
     get_cime_default_driver,
     get_src_root,
 )
-from CIME.config import Config
-from CIME.case import Case
-from argparse import RawTextHelpFormatter
 
 logger = logging.getLogger(__name__)
+
 
 ###############################################################################
 def parse_command_line(args, cimeroot, description):
@@ -136,6 +138,8 @@ def parse_command_line(args, cimeroot, description):
         nargs="*",
         help="Full pathname to a directory containing any combination of user_nl_* files "
         "\nand a shell_commands script (typically containing xmlchange commands). "
+        "\nA shell_commands_post_setup script may also be provided; it is run from the"
+        "\ncase directory when case.setup first completes and on each case.setup --reset."
         "\nThe directory can also contain an SourceMods/ directory with the same structure "
         "\nas would be found in a case directory."
         "\nIt can also contain a file named 'include_user_mods' which gives the path to"
@@ -193,7 +197,7 @@ def parse_command_line(args, cimeroot, description):
         parser.add_argument(
             "--run-unsupported",
             action="store_true",
-            help="Force the creation of a case that is not tested or supported by CESM developers.",
+            help="Force the creation of a case that is not tested or supported by CESM/NorESM developers.",
         )
     # hidden argument indicating called from create_test
     # Indicates that create_newcase was called from create_test - do not use otherwise.
@@ -384,9 +388,11 @@ def _main_func(description=None):
 
     if user_mods_dirs is not None:
         user_mods_dirs = [
-            os.path.abspath(one_user_mods_dir)
-            if os.path.isdir(one_user_mods_dir)
-            else one_user_mods_dir
+            (
+                os.path.abspath(one_user_mods_dir)
+                if os.path.isdir(one_user_mods_dir)
+                else one_user_mods_dir
+            )
             for one_user_mods_dir in user_mods_dirs
         ]
 

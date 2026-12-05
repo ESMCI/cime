@@ -1,11 +1,12 @@
+import logging
+import os
 from pathlib import Path
 
-from CIME.utils import safe_copy
-from CIME.XML.standard_module_setup import *
-from CIME.XML.env_build import EnvBuild
-from CIME.XML.env_mach_pes import EnvMachPes
-from CIME.XML.env_case import EnvCase
+from CIME.utils import expect, safe_copy
 from CIME.XML.env_batch import EnvBatch
+from CIME.XML.env_build import EnvBuild
+from CIME.XML.env_case import EnvCase
+from CIME.XML.env_mach_pes import EnvMachPes
 from CIME.XML.generic_xml import GenericXML
 
 logger = logging.getLogger(__name__)
@@ -119,7 +120,12 @@ def diff_lockedfile(case, caseroot, filename):
 def _get_case_env(case, caseroot, locked_file, env_name):
     if env_name == "env_build":
         l_env = case.get_env("build")
-        r_env = EnvBuild(caseroot, str(locked_file), read_only=True)
+        r_env = EnvBuild(
+            case_root=caseroot,
+            infile=str(locked_file),
+            components=l_env.get_components(),
+            read_only=True,
+        )
     elif env_name == "env_mach_pes":
         l_env = case.get_env("mach_pes")
         r_env = EnvMachPes(
@@ -147,8 +153,9 @@ def _get_case_env(case, caseroot, locked_file, env_name):
 def check_diff(case, filename, env_name, diff, quiet=False):
     logger.warning("Detected diff in locked file {!r}".format(filename))
 
-    # Remove BUILD_COMPLETE, invalid entry in diff
+    # Remove BUILD_COMPLETE and BUILD_STATUS, invalid entries in diff
     diff.pop("BUILD_COMPLETE", None)
+    diff.pop("BUILD_STATUS", None)
 
     # Nothing to process
     if not diff:
