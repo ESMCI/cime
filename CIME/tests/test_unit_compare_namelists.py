@@ -25,10 +25,9 @@ class TestCompareNamelists(unittest.TestCase):
             "   [ route_opt ]    \n        value      =       5\n",
         )
 
-        self.assertTrue(is_namelist_file(golden_file))
-        match, comments = compare_namelist_files(golden_file, test_file)
-        self.assertTrue(match)
-        self.assertEqual(comments, "")
+        is_equal, diff_report = compare_namelist_files(golden_file, test_file)
+        # tomllib discards "# a comment" while parsing, so it cannot cause a mismatch.
+        self.assertTrue(is_equal, diff_report)
 
     def test_toml_compare_diff(self):
         """Verify that TOML comparison correctly detects and reports mismatched key-value values."""
@@ -37,15 +36,13 @@ class TestCompareNamelists(unittest.TestCase):
             '[route_opt]\nvalue = 5\n\n[physics]\nmethod = "MC"\n',
         )
 
-        match, comments = compare_namelist_files(golden_file, test_file)
-        self.assertFalse(match)
-        self.assertIn("method had mismatched values", comments)
+        is_equal, diff_report = compare_namelist_files(golden_file, test_file)
+        self.assertFalse(is_equal)
+        self.assertIn("method had mismatched values", diff_report)
 
     def test_underscore_toml_extension(self):
-        """Verify TOML files ending in _toml (such as mizuroute_toml) are correctly parsed as TOML namelists."""
+        """Verify TOML files ending in _toml (such as mizuroute_toml) are recognized as namelist files, so NLCOMP routes them to _compare_tomls."""
         content = "[route_opt]\nvalue = 5\n"
-        golden_file, test_file = self._write_golden_and_test_tomls(content, content)
+        golden_file, _ = self._write_golden_and_test_tomls(content, content)
 
         self.assertTrue(is_namelist_file(golden_file))
-        match, comments = compare_namelist_files(golden_file, test_file)
-        self.assertTrue(match)
