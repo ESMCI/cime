@@ -86,8 +86,6 @@ def _bless_throughput(
     test_name,
     baseline_root,
     baseline_name,
-    report_only,
-    force,
 ):
     success = True
     reason = None
@@ -111,15 +109,12 @@ def _bless_throughput(
     else:
         logger.info(comment)
 
-        if not report_only and (
-            force or input("Update this diff (y/n)? ").upper() in ["Y", "YES"]
-        ):
-            try:
-                perf_write_baseline(case, baseline_dir, memory=False)
-            except Exception as e:
-                success = False
+        try:
+            perf_write_baseline(case, baseline_dir, memory=False)
+        except Exception as e:
+            success = False
 
-                reason = f"Failed to write baseline throughput for {test_name!r}: {e!s}"
+            reason = f"Failed to write baseline throughput for {test_name!r}: {e!s}"
 
     return success, reason
 
@@ -129,8 +124,6 @@ def _bless_memory(
     test_name,
     baseline_root,
     baseline_name,
-    report_only,
-    force,
 ):
     success = True
     reason = None
@@ -154,15 +147,14 @@ def _bless_memory(
     else:
         logger.info(comment)
 
-        if not report_only and (
-            force or input("Update this diff (y/n)? ").upper() in ["Y", "YES"]
-        ):
-            try:
-                perf_write_baseline(case, baseline_dir, throughput=False)
-            except Exception as e:
-                success = False
+        try:
+            perf_write_baseline(case, baseline_dir, throughput=False)
+        except Exception as e:
+            success = False
 
-                reason = f"Failed to write baseline memory usage for test {test_name!r}: {e!s}"
+            reason = (
+                f"Failed to write baseline memory usage for test {test_name!r}: {e!s}"
+            )
 
     return success, reason
 
@@ -170,8 +162,6 @@ def _bless_memory(
 ###############################################################################
 def bless_namelists(
     test_name,
-    report_only,
-    force,
     pes_file,
     baseline_name,
     baseline_root,
@@ -185,39 +175,34 @@ def bless_namelists(
 
     # Update namelist files
     logger.info("Test '{}' had namelist diff".format(test_name))
-    if not report_only and (
-        force or input("Update namelists (y/n)? ").upper() in ["Y", "YES"]
-    ):
-        config = Config.instance()
+    config = Config.instance()
 
-        create_test_gen_args = (
-            " -g {} ".format(baseline_name)
-            if config.create_test_flag_mode == "cesm"
-            else " -g -b {} ".format(baseline_name)
+    create_test_gen_args = (
+        " -g {} ".format(baseline_name)
+        if config.create_test_flag_mode == "cesm"
+        else " -g -b {} ".format(baseline_name)
+    )
+
+    if new_test_root is not None:
+        create_test_gen_args += " --test-root={0} --output-root={0} ".format(
+            new_test_root
         )
+    if new_test_id is not None:
+        create_test_gen_args += " -t {}".format(new_test_id)
 
-        if new_test_root is not None:
-            create_test_gen_args += " --test-root={0} --output-root={0} ".format(
-                new_test_root
-            )
-        if new_test_id is not None:
-            create_test_gen_args += " -t {}".format(new_test_id)
+    if pes_file is not None:
+        create_test_gen_args += " --pesfile {}".format(pes_file)
 
-        if pes_file is not None:
-            create_test_gen_args += " --pesfile {}".format(pes_file)
+    stat, out, _ = run_cmd(
+        "{}/create_test {} --namelists-only {} --baseline-root {} -o".format(
+            get_scripts_root(), test_name, create_test_gen_args, baseline_root
+        ),
+        combine_output=True,
+    )
+    if stat != 0:
+        return False, "Namelist regen failed: '{}'".format(out)
 
-        stat, out, _ = run_cmd(
-            "{}/create_test {} --namelists-only {} --baseline-root {} -o".format(
-                get_scripts_root(), test_name, create_test_gen_args, baseline_root
-            ),
-            combine_output=True,
-        )
-        if stat != 0:
-            return False, "Namelist regen failed: '{}'".format(out)
-        else:
-            return True, None
-    else:
-        return True, None
+    return True, None
 
 
 def _load_system_test(case):
@@ -250,8 +235,6 @@ def bless_history(
     case,
     baseline_name,
     baseline_root,
-    report_only,
-    force,
     system_test=None,
 ):
     """Bless the history-file baseline of a test.
@@ -264,8 +247,6 @@ def bless_history(
         case: Case of the test being blessed.
         baseline_name: Name of the baseline, e.g. ``master``.
         baseline_root: Root directory of the baselines.
-        report_only: If True only report differences, never update.
-        force: If True update without prompting.
         system_test: Provides ``bless_baseline_phase``; resolved from case when None.
 
     Returns:
@@ -282,12 +263,7 @@ def bless_history(
         if system_test is None:
             system_test = _load_system_test(case)
 
-        def confirm():
-            return not report_only and (
-                force or input("Update this diff (y/n)? ").upper() in ["Y", "YES"]
-            )
-
-        success, reason = system_test.bless_baseline_phase(baseline_full_dir, confirm)
+        success, reason = system_test.bless_baseline_phase(baseline_full_dir)
 
         if not success:
             logger.warning("Hist file bless FAILED for test {}".format(test_name))
@@ -303,8 +279,6 @@ def bless_test_results(
     test_id=None,
     namelists_only=False,
     hist_only=False,
-    report_only=False,
-    force=False,
     pes_file=None,
     bless_tests=None,
     no_skip_pass=False,
@@ -464,9 +438,6 @@ def bless_test_results(
                     )
                 )
             else:
-                if not force:
-                    time.sleep(2)
-
                 try:
                     _bless_test(
                         test_name,
@@ -481,8 +452,6 @@ def bless_test_results(
                         pes_file,
                         new_test_root,
                         new_test_id,
-                        report_only,
-                        force,
                     )
                 except BlessError as e:
                     for reason in e:
@@ -537,8 +506,6 @@ def _bless_test(
     pes_file,
     new_test_root,
     new_test_id,
-    report_only,
-    force,
 ):
     with Case(test_dir) as case:
         # Resolve baseline_name and baseline_root
@@ -567,8 +534,6 @@ def _bless_test(
         if nl_bless:
             success, reason = bless_namelists(
                 test_name,
-                report_only,
-                force,
                 pes_file,
                 baseline_name_resolved,
                 baseline_root_resolved,
@@ -585,8 +550,6 @@ def _bless_test(
                 case,
                 baseline_name_resolved,
                 baseline_root_resolved,
-                report_only,
-                force,
             )
 
             if not success:
@@ -598,8 +561,6 @@ def _bless_test(
                 test_name,
                 baseline_root_resolved,
                 baseline_name_resolved,
-                report_only,
-                force,
             )
 
             if not success:
@@ -611,8 +572,6 @@ def _bless_test(
                 test_name,
                 baseline_root_resolved,
                 baseline_name_resolved,
-                report_only,
-                force,
             )
 
             if not success:

@@ -140,13 +140,12 @@ class TestUnitSystemTests:
             # Context
             common, case, baseline_root = create_system_test(tempdir)
             baseline_dir = str(baseline_root / "master" / "SMS.f19_g16.S.docker_gnu")
-            confirm = mock.MagicMock(return_value=True)
 
             # Mocks
             compare_baseline.return_value = (True, "")
 
             # Act
-            success, reason = common.bless_baseline_phase(baseline_dir, confirm)
+            success, reason = common.bless_baseline_phase(baseline_dir)
 
             # Assert
             assert success
@@ -154,47 +153,22 @@ class TestUnitSystemTests:
             compare_baseline.assert_called_once_with(
                 case, baseline_dir=baseline_dir, outfile_suffix=None
             )
-            confirm.assert_not_called()
             generate_baseline.assert_not_called()
 
     @mock.patch("CIME.SystemTests.system_tests_common.generate_baseline")
     @mock.patch("CIME.SystemTests.system_tests_common.compare_baseline")
-    def test_bless_baseline_phase_not_confirmed(
-        self, compare_baseline, generate_baseline
-    ):
-        with tempfile.TemporaryDirectory() as tempdir:
-            # Context
-            common, _, baseline_root = create_system_test(tempdir)
-            baseline_dir = str(baseline_root / "master" / "SMS.f19_g16.S.docker_gnu")
-            confirm = mock.MagicMock(return_value=False)
-
-            # Mocks
-            compare_baseline.return_value = (False, "DIFF")
-
-            # Act
-            success, reason = common.bless_baseline_phase(baseline_dir, confirm)
-
-            # Assert
-            assert success
-            assert reason is None
-            confirm.assert_called_once_with()
-            generate_baseline.assert_not_called()
-
-    @mock.patch("CIME.SystemTests.system_tests_common.generate_baseline")
-    @mock.patch("CIME.SystemTests.system_tests_common.compare_baseline")
-    def test_bless_baseline_phase_confirmed(self, compare_baseline, generate_baseline):
+    def test_bless_baseline_phase_diff(self, compare_baseline, generate_baseline):
         with tempfile.TemporaryDirectory() as tempdir:
             # Context
             common, case, baseline_root = create_system_test(tempdir)
             baseline_dir = str(baseline_root / "master" / "SMS.f19_g16.S.docker_gnu")
-            confirm = mock.MagicMock(return_value=True)
 
             # Mocks
             compare_baseline.return_value = (False, "DIFF")
             generate_baseline.return_value = (True, "generated")
 
             # Act
-            success, reason = common.bless_baseline_phase(baseline_dir, confirm)
+            success, reason = common.bless_baseline_phase(baseline_dir)
 
             # Assert
             assert success
@@ -216,7 +190,7 @@ class TestUnitSystemTests:
             generate_baseline.return_value = (False, "no permission")
 
             # Act
-            success, reason = common.bless_baseline_phase(baseline_dir, lambda: True)
+            success, reason = common.bless_baseline_phase(baseline_dir)
 
             # Assert
             assert not success
@@ -246,7 +220,7 @@ class TestUnitSystemTests:
             generate_baseline.return_value = (True, "")
 
             # Act
-            success, _ = common.bless_baseline_phase(str(baseline_dir), lambda: True)
+            success, _ = common.bless_baseline_phase(str(baseline_dir))
 
             # Assert
             assert success

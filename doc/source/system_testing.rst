@@ -543,7 +543,7 @@ By default ``bless_test_results`` blesses history files by comparing the case's 
 
 Some tests keep baselines that are not plain history files, for example ensemble statistics or files produced by a component's own build system. These tests can customize the bless by overriding ``bless_baseline_phase`` on their ``SystemTests`` class. Because the class is discovered through :ref:`SYSTEM_TESTS_DIR<model_config_system_tests>`, a component only needs to ship the test module; no changes to ``bless_test_results`` are required.
 
-``bless_test_results`` resolves the baseline directory from its command line (``-b`` / ``--baseline-root``) and passes it to the hook along with ``confirm``, a zero-argument callable that encapsulates ``--report-only``, ``--force`` and the interactive ``Update this diff (y/n)?`` prompt. Overrides must report any differences first, then call ``confirm()`` and only modify the baseline when it returns ``True``. The hook returns ``(success, reason)`` where ``reason`` is only used when ``success`` is ``False``; a test that cannot be blessed should return ``False`` with an explanation so the failure is reported to the user.
+``bless_test_results`` resolves the baseline directory from its command line (``-b`` / ``--baseline-root``) and invokes the hook for every test it decides to bless, so overrides can modify the baseline unconditionally (use ``--dry-run`` to preview which tests would be blessed). The hook returns ``(success, reason)`` where ``reason`` is only used when ``success`` is ``False``; a test that cannot be blessed should return ``False`` with an explanation so the failure is reported to the user.
 
 The following example copies the ensemble output of a multi-instance test into the baseline.
 
@@ -554,13 +554,11 @@ The following example copies the ensemble output of a multi-instance test into t
   class MYTEST(SystemTestsCommon):
       ENSEMBLE_FILE_PATTERN = "*.scream_????.h.AVERAGE.*.nc"
 
-      def bless_baseline_phase(self, baseline_dir, confirm):
+      def bless_baseline_phase(self, baseline_dir):
           """Copy the ensemble output into the baseline.
 
           Args:
               baseline_dir: Full path of the baseline directory to update.
-              confirm: Callable returning True when the baseline should be
-                  updated.
 
           Returns:
               Tuple of (success, reason).
@@ -568,10 +566,7 @@ The following example copies the ensemble output of a multi-instance test into t
           run_dir = self._case.get_value("RUNDIR")
           hists = glob.glob(os.path.join(run_dir, self.ENSEMBLE_FILE_PATTERN))
 
-          logger.info("Would copy %d ensemble files to %s", len(hists), baseline_dir)
-
-          if not confirm():
-              return True, None
+          logger.info("Copying %d ensemble files to %s", len(hists), baseline_dir)
 
           with SharedArea():
               for hist in hists:
