@@ -543,6 +543,10 @@ By default ``bless_test_results`` blesses history files by comparing the case's 
 
 Some tests keep baselines that are not plain history files, for example ensemble statistics or files produced by a component's own build system. These tests can customize the bless by overriding ``bless_baseline_phase`` on their ``SystemTests`` class. Because the class is discovered through :ref:`SYSTEM_TESTS_DIR<model_config_system_tests>`, a component only needs to ship the test module; no changes to ``bless_test_results`` are required.
 
+.. note::
+
+  ``bless_test_results`` opens cases read-only and instantiates the test class to find the hook, so a ``SystemTests`` class must not call ``case.set_value`` (or otherwise modify the case) in ``__init__``. Defer case changes to ``build_phase`` or ``run_phase``.
+
 ``bless_test_results`` passes the hook the baseline root and name from its command line (``--baseline-root`` / ``-b``); the test's own baseline directory is ``<baseline_root>/<baseline_name>/<CASEBASEID>``. The hook is invoked for every test ``bless_test_results`` decides to bless, so overrides can modify the baseline unconditionally (use ``--dry-run`` to preview which tests would be blessed). The hook returns ``(success, reason)`` where ``reason`` is only used when ``success`` is ``False``; a test that cannot be blessed should return ``False`` with an explanation so the failure is reported to the user.
 
 The following example copies the ensemble output of a multi-instance test into the baseline.

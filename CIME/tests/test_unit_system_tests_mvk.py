@@ -47,8 +47,6 @@ def create_complex_case(
     side_effect.extend(
         [
             0,  # RESUBMIT
-            False,  # GENERATE_BASELINE
-            0,  # RESUBMIT
             str(run_dir),  # RUNDIR
             case_name,  # CASE
             str(baseline_dir),  # BASELINE_ROOT
@@ -451,10 +449,9 @@ test_case = "Default"
 
             side_effect = [x for x in case.get_value.side_effect]
 
-            n = 7
+            n = 6
             side_effect.insert(n, 8)
             side_effect.insert(n, 16)
-            side_effect.insert(n, None)
 
             case.get_value.side_effect = side_effect
 
@@ -495,12 +492,11 @@ test_case = "Default"
                 case_name, temp_dir, run_dir, baseline_dir, True, mock_evv_output=True
             )
 
-            # use original 5 args
-            side_effect = [x for x in case.get_value.side_effect][:7]
+            # keep the args consumed by __init__
+            side_effect = [x for x in case.get_value.side_effect][:6]
 
             side_effect.extend(
                 [
-                    None,
                     str(baseline_dir),
                     "MVK.f19_g16.S",
                     str(run_dir),
@@ -565,9 +561,9 @@ test_case = "Default"
                 case_name, temp_dir, run_dir, baseline_dir, True, mock_evv_output=True
             )
 
-            side_effect = [x for x in case.get_value.side_effect][:-8]
+            side_effect = [x for x in case.get_value.side_effect][:-6]
 
-            side_effect.extend([1, 1])
+            side_effect.extend([1])
 
             case.get_value.side_effect = side_effect
 
@@ -697,24 +693,35 @@ test_case = "Default"
             ]
 
     @unittest.skipUnless(evv4esm, "evv4esm module not found")
-    def test_compare_baseline(self):
+    def test_init_does_not_modify_case(self):
+        # bless_test_results instantiates tests on read-only cases
         case = create_simple_case()
 
         MVK(case)
 
-        case.set_value.assert_any_call("COMPARE_BASELINE", True)
+        case.set_value.assert_not_called()
+
+    @unittest.skipUnless(evv4esm, "evv4esm module not found")
+    @mock.patch("CIME.SystemTests.mvk.MVK.run_indv")
+    def test_run_phase_compare_baseline(self, run_indv):
+        case = create_simple_case()
+
+        MVK(case).run_phase()
+
+        case.set_value.assert_called_once_with("COMPARE_BASELINE", True)
+        run_indv.assert_called_once()
 
         case = create_simple_case(generate_baseline=True)
 
-        MVK(case)
+        MVK(case).run_phase()
 
-        case.set_value.assert_any_call("COMPARE_BASELINE", False)
+        case.set_value.assert_called_once_with("COMPARE_BASELINE", False)
 
         case = create_simple_case(resubmit=1, generate_baseline=True)
 
-        MVK(case)
+        MVK(case).run_phase()
 
-        case.set_value.assert_any_call("COMPARE_BASELINE", False)
+        case.set_value.assert_called_once_with("COMPARE_BASELINE", False)
 
     @unittest.skipUnless(evv4esm, "evv4esm module not found")
     def test_mvk(self):

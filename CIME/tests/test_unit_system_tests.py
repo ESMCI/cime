@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import ast
 import os
 import tempfile
 import gzip
@@ -8,6 +9,7 @@ from re import A
 from unittest import mock
 from pathlib import Path
 
+import CIME.SystemTests
 from CIME.config import Config
 from CIME.hist_utils import NO_ORIGINAL
 from CIME.SystemTests.system_tests_common import (
@@ -128,6 +130,44 @@ def create_system_test(tempdir):
     case.get_value.side_effect = {"CASEBASEID": "SMS.f19_g16.S.docker_gnu"}.get
 
     return common, case, baseline_root
+
+
+def find_set_value_calls_in_init(path):
+    """Return ``(class, lineno)`` for each ``set_value`` call inside an ``__init__``."""
+    tree = ast.parse(Path(path).read_text())
+    hits = []
+
+    for cls in (node for node in tree.body if isinstance(node, ast.ClassDef)):
+        for init in (
+            node
+            for node in cls.body
+            if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+        ):
+            for node in ast.walk(init):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "set_value"
+                ):
+                    hits.append((cls.name, node.lineno))
+
+    return hits
+
+
+def test_system_tests_init_does_not_call_set_value():
+    # Context: bless_test_results instantiates system tests on read-only
+    # cases, so __init__ must not modify the case
+    system_tests_dir = Path(CIME.SystemTests.__file__).parent
+
+    # Act
+    offenders = {
+        path.name: hits
+        for path in sorted(system_tests_dir.glob("*.py"))
+        if (hits := find_set_value_calls_in_init(path))
+    }
+
+    # Assert
+    assert offenders == {}
 
 
 class TestUnitSystemTests:
