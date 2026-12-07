@@ -12,8 +12,9 @@ When either condition is not met the original two-phase behaviour is kept.
 The ``batch_build`` constructor flag enables batched builds only if the
 machine also supports them (BATCHED_BUILD=True).
 
-The _xml_phase sets GMAKE_J to MAX_TASKS_PER_NODE when batched builds are
-enabled so the entire compute node is used for the build job.
+The _xml_phase sets GMAKE_J to the machine's BATCH_GMAKE_J when batched builds
+are enabled, falling back to MAX_TASKS_PER_NODE when BATCH_GMAKE_J is not
+defined so the entire compute node is used for the build job.
 """
 
 from unittest import mock
@@ -22,7 +23,6 @@ from CIME import test_scheduler
 from CIME.test_scheduler import TEST_START
 from CIME.test_status import TEST_PASS_STATUS, SHAREDLIB_BUILD_PHASE
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -30,6 +30,7 @@ from CIME.test_status import TEST_PASS_STATUS, SHAREDLIB_BUILD_PHASE
 _TEST_NAME = "SMS_P2.f19_g16.A.melvin_gnu"
 _TEST_DIR = "/fake/testroot/{}".format(_TEST_NAME)
 _MAX_TASKS_PER_NODE = 64
+_BATCH_GMAKE_J = 32
 
 
 def _make_scheduler(
@@ -55,8 +56,18 @@ def _make_scheduler(
     return ts
 
 
-def _make_xml_scheduler(batched_build, model_build_cost=1, proc_pool=16):
-    """Return a bare TestScheduler populated with the attributes _xml_phase needs."""
+def _make_xml_scheduler(
+    batched_build, model_build_cost=1, proc_pool=16, batch_gmake_j=None
+):
+    """Return a bare TestScheduler populated with the attributes _xml_phase needs.
+
+    Args:
+        batched_build: Value for ``_batched_build``.
+        model_build_cost: Value for ``_model_build_cost``.
+        proc_pool: Value for ``_proc_pool``.
+        batch_gmake_j: Machine value for ``BATCH_GMAKE_J``; ``None`` means the
+            machine does not define it.
+    """
     bg = (_TEST_NAME,)
     ts = object.__new__(test_scheduler.TestScheduler)
     ts._build_groups = [bg]
@@ -82,6 +93,7 @@ def _make_xml_scheduler(batched_build, model_build_cost=1, proc_pool=16):
     ts._machobj = mock.MagicMock()
     ts._machobj.get_value.side_effect = lambda key, **kw: {
         "MAX_TASKS_PER_NODE": _MAX_TASKS_PER_NODE,
+        "BATCH_GMAKE_J": batch_gmake_j,
         "TEST_MEMLEAK_TOLERANCE": None,
         "TEST_TPUT_TOLERANCE": None,
         "CCSM_CPRNC": "/fake/cprnc",
@@ -103,13 +115,14 @@ def _xml_phase_patches():
 
 
 # ---------------------------------------------------------------------------
-# _xml_phase: GMAKE_J = MAX_TASKS_PER_NODE for batched builds
+# _xml_phase: GMAKE_J = BATCH_GMAKE_J (or MAX_TASKS_PER_NODE) for batched builds
 # ---------------------------------------------------------------------------
 
 
 class TestXmlPhaseGmakeJ:
-    """Tests for the _xml_phase feature that sets GMAKE_J to MAX_TASKS_PER_NODE
-    when batched builds are enabled, so the entire compute node is used."""
+    """Tests for the _xml_phase feature that overrides GMAKE_J when batched
+    builds are enabled: BATCH_GMAKE_J is used when the machine defines it,
+    otherwise MAX_TASKS_PER_NODE so the entire compute node is used."""
 
     def _run_xml_phase(self, ts):
         """Run _xml_phase under all necessary mocks; return the case mock."""
@@ -128,12 +141,29 @@ class TestXmlPhaseGmakeJ:
 
         return case_mock
 
+    @staticmethod
+    def _gmake_j_calls(case_mock):
+        """Return the list of set_value calls that targeted GMAKE_J."""
+        return [c for c in case_mock.set_value.call_args_list if c[0][0] == "GMAKE_J"]
+
+    def test_gmake_j_set_to_batch_gmake_j_when_batched(self):
+        """When _batched_build is True and the machine defines BATCH_GMAKE_J,
+        GMAKE_J must be set to BATCH_GMAKE_J rather than MAX_TASKS_PER_NODE."""
+        ts = _make_xml_scheduler(batched_build=True, batch_gmake_j=_BATCH_GMAKE_J)
+        case_mock = self._run_xml_phase(ts)
+
+        assert self._gmake_j_calls(case_mock) == [mock.call("GMAKE_J", _BATCH_GMAKE_J)]
+        ts._machobj.get_value.assert_any_call("BATCH_GMAKE_J")
+
     def test_gmake_j_set_to_max_tasks_per_node_when_batched(self):
-        """When _batched_build is True, GMAKE_J must be set to MAX_TASKS_PER_NODE."""
+        """When _batched_build is True and BATCH_GMAKE_J is undefined, GMAKE_J
+        must fall back to MAX_TASKS_PER_NODE."""
         ts = _make_xml_scheduler(batched_build=True)
         case_mock = self._run_xml_phase(ts)
 
-        case_mock.set_value.assert_any_call("GMAKE_J", _MAX_TASKS_PER_NODE)
+        assert self._gmake_j_calls(case_mock) == [
+            mock.call("GMAKE_J", _MAX_TASKS_PER_NODE)
+        ]
         ts._machobj.get_value.assert_any_call("MAX_TASKS_PER_NODE")
 
     def test_gmake_j_not_set_to_max_tasks_when_not_batched(self):
@@ -141,12 +171,19 @@ class TestXmlPhaseGmakeJ:
         ts = _make_xml_scheduler(batched_build=False)
         case_mock = self._run_xml_phase(ts)
 
-        set_value_calls = [str(c) for c in case_mock.set_value.call_args_list]
-        gmake_j_calls = [c for c in set_value_calls if "GMAKE_J" in c]
+        gmake_j_calls = self._gmake_j_calls(case_mock)
         assert not gmake_j_calls, (
             "GMAKE_J should not be set when batched_build is False, "
             f"but got: {gmake_j_calls}"
         )
+
+    def test_batch_gmake_j_ignored_when_not_batched(self):
+        """BATCH_GMAKE_J only applies to batched builds: when _batched_build is
+        False it must be ignored even if the machine defines it."""
+        ts = _make_xml_scheduler(batched_build=False, batch_gmake_j=_BATCH_GMAKE_J)
+        case_mock = self._run_xml_phase(ts)
+
+        assert not self._gmake_j_calls(case_mock)
 
     def test_gmake_j_capped_to_proc_pool_when_model_build_cost_exceeds_pool(self):
         """When model_build_cost > proc_pool, GMAKE_J is reduced to proc_pool
@@ -154,18 +191,21 @@ class TestXmlPhaseGmakeJ:
         priority over the batched-build path."""
         proc_pool = 8
         ts = _make_xml_scheduler(
-            batched_build=True, model_build_cost=32, proc_pool=proc_pool
+            batched_build=True,
+            model_build_cost=32,
+            proc_pool=proc_pool,
+            batch_gmake_j=_BATCH_GMAKE_J,
         )
         case_mock = self._run_xml_phase(ts)
 
-        case_mock.set_value.assert_any_call("GMAKE_J", proc_pool)
-        # The MAX_TASKS_PER_NODE path should NOT have been taken
-        max_tasks_calls = [
+        assert self._gmake_j_calls(case_mock) == [mock.call("GMAKE_J", proc_pool)]
+        # Neither the BATCH_GMAKE_J nor the MAX_TASKS_PER_NODE path should have been taken
+        batched_calls = [
             c
             for c in ts._machobj.get_value.call_args_list
-            if c == mock.call("MAX_TASKS_PER_NODE")
+            if c in (mock.call("BATCH_GMAKE_J"), mock.call("MAX_TASKS_PER_NODE"))
         ]
-        assert not max_tasks_calls
+        assert not batched_calls
 
 
 # ---------------------------------------------------------------------------
