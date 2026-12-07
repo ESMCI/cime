@@ -19,7 +19,7 @@ sys.path.insert(
 import xml.etree.ElementTree as ET
 from shutil import which
 
-import grid_xml_converter
+from CIME.Tools.xmlconvertors import grid_xml_converter
 
 from CIME import utils
 from CIME.Tools.standard_script_setup import *
