@@ -125,7 +125,7 @@ def create_system_test(tempdir):
 
     common = SystemTestsCommon(case)
 
-    case.get_value.side_effect = None
+    case.get_value.side_effect = {"CASEBASEID": "SMS.f19_g16.S.docker_gnu"}.get
 
     return common, case, baseline_root
 
@@ -145,7 +145,7 @@ class TestUnitSystemTests:
             compare_baseline.return_value = (True, "")
 
             # Act
-            success, reason = common.bless_baseline_phase(baseline_dir)
+            success, reason = common.bless_baseline_phase(str(baseline_root), "master")
 
             # Assert
             assert success
@@ -168,7 +168,7 @@ class TestUnitSystemTests:
             generate_baseline.return_value = (True, "generated")
 
             # Act
-            success, reason = common.bless_baseline_phase(baseline_dir)
+            success, reason = common.bless_baseline_phase(str(baseline_root), "master")
 
             # Assert
             assert success
@@ -190,7 +190,7 @@ class TestUnitSystemTests:
             generate_baseline.return_value = (False, "no permission")
 
             # Act
-            success, reason = common.bless_baseline_phase(baseline_dir)
+            success, reason = common.bless_baseline_phase(str(baseline_root), "master")
 
             # Assert
             assert not success
@@ -220,7 +220,7 @@ class TestUnitSystemTests:
             generate_baseline.return_value = (True, "")
 
             # Act
-            success, _ = common.bless_baseline_phase(str(baseline_dir))
+            success, _ = common.bless_baseline_phase(str(baseline_root), "master")
 
             # Assert
             assert success

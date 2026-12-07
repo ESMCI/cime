@@ -25,8 +25,8 @@ class FakeSystemTest:
         self.result = result
         self.calls = []
 
-    def bless_baseline_phase(self, baseline_dir):
-        self.calls.append(baseline_dir)
+    def bless_baseline_phase(self, baseline_root, baseline_name):
+        self.calls.append((baseline_root, baseline_name))
 
         return self.result
 
@@ -62,7 +62,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         # Assert
         assert not success
         assert comment == "Generate baseline failed: "
-        assert system_test.calls == ["/tmp/baselines/master/SMS.f19_g16.S"]
+        assert system_test.calls == [("/tmp/baselines", "master")]
 
     def test_bless_history(self):
         # Context
@@ -81,7 +81,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         # Assert
         assert success
         assert comment is None
-        assert system_test.calls == ["/tmp/baselines/master/SMS.f19_g16.S"]
+        assert system_test.calls == [("/tmp/baselines", "master")]
 
     @mock.patch("CIME.bless_test_results.find_system_test")
     def test_bless_history_resolves_system_test(self, find_system_test):
@@ -108,7 +108,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         find_system_test.assert_called_once_with("SMS", case)
         assert len(created) == 1
         assert created[0].case is case
-        assert created[0].calls == ["/tmp/baselines/master/SMS.f19_g16.S"]
+        assert created[0].calls == [("/tmp/baselines", "master")]
 
     @mock.patch("CIME.bless_test_results.find_system_test")
     def test_bless_history_system_test_load_error(self, find_system_test):
@@ -670,9 +670,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         # Assert
         assert not success
         find_system_test.assert_called_once_with("HOMME", case)
-        assert system_test.calls == [
-            "/tmp/baseline/master/SMS.f19_g16.HOMME.docker_gnu"
-        ]
+        assert system_test.calls == [("/tmp/baseline", "master")]
 
     @mock.patch("CIME.bless_test_results.find_system_test")
     @mock.patch("CIME.bless_test_results.bless_namelists")
@@ -721,9 +719,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         # Assert
         assert success
         find_system_test.assert_called_once_with("RCS", case)
-        assert system_test.calls == [
-            "/tmp/baseline/master/RCS.ne4pg2_ne4pg2.F2010-SCREAMv1.docker_gnu"
-        ]
+        assert system_test.calls == [("/tmp/baseline", "master")]
 
     @mock.patch("CIME.bless_test_results._bless_memory")
     @mock.patch("CIME.bless_test_results._bless_throughput")

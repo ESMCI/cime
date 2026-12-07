@@ -175,13 +175,7 @@ def bless_namelists(
 
     # Update namelist files
     logger.info("Test '{}' had namelist diff".format(test_name))
-    config = Config.instance()
-
-    create_test_gen_args = (
-        " -g {} ".format(baseline_name)
-        if config.create_test_flag_mode == "cesm"
-        else " -g -b {} ".format(baseline_name)
-    )
+    create_test_gen_args = " {} ".format(get_create_test_generate_args(baseline_name))
 
     if new_test_root is not None:
         create_test_gen_args += " --test-root={0} --output-root={0} ".format(
@@ -256,14 +250,10 @@ def bless_history(
     real_user = case.get_value("REALUSER")
     with EnvironmentContext(USER=real_user):
 
-        baseline_full_dir = os.path.join(
-            baseline_root, baseline_name, case.get_value("CASEBASEID")
-        )
-
         if system_test is None:
             system_test = _load_system_test(case)
 
-        success, reason = system_test.bless_baseline_phase(baseline_full_dir)
+        success, reason = system_test.bless_baseline_phase(baseline_root, baseline_name)
 
         if not success:
             logger.warning("Hist file bless FAILED for test {}".format(test_name))

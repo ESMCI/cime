@@ -233,7 +233,19 @@ class HommeBase(SystemTestsCommon):
     def compare_baseline_phase(self):
         return True, "skip", "skip"
 
-    def bless_baseline_phase(self, baseline_dir):
+    def bless_baseline_phase(self, baseline_root, baseline_name):
         # HOMME baselines are produced by its own build system during the run
-        # phase, so they must be regenerated with `create_test -g`.
-        return False, "HOMME tests cannot be blessed with bless_test_results"
+        # phase, so re-run the test with baseline generation on.
+        stat, out, _ = run_cmd(
+            "{}/create_test {} {} --baseline-root {} -o --wait".format(
+                get_scripts_root(),
+                self._case.get_value("CASEBASEID"),
+                get_create_test_generate_args(baseline_name),
+                baseline_root,
+            ),
+            combine_output=True,
+        )
+        if stat != 0:
+            return False, "HOMME baseline regen failed: '{}'".format(out)
+
+        return True, None

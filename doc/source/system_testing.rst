@@ -543,7 +543,7 @@ By default ``bless_test_results`` blesses history files by comparing the case's 
 
 Some tests keep baselines that are not plain history files, for example ensemble statistics or files produced by a component's own build system. These tests can customize the bless by overriding ``bless_baseline_phase`` on their ``SystemTests`` class. Because the class is discovered through :ref:`SYSTEM_TESTS_DIR<model_config_system_tests>`, a component only needs to ship the test module; no changes to ``bless_test_results`` are required.
 
-``bless_test_results`` resolves the baseline directory from its command line (``-b`` / ``--baseline-root``) and invokes the hook for every test it decides to bless, so overrides can modify the baseline unconditionally (use ``--dry-run`` to preview which tests would be blessed). The hook returns ``(success, reason)`` where ``reason`` is only used when ``success`` is ``False``; a test that cannot be blessed should return ``False`` with an explanation so the failure is reported to the user.
+``bless_test_results`` passes the hook the baseline root and name from its command line (``--baseline-root`` / ``-b``); the test's own baseline directory is ``<baseline_root>/<baseline_name>/<CASEBASEID>``. The hook is invoked for every test ``bless_test_results`` decides to bless, so overrides can modify the baseline unconditionally (use ``--dry-run`` to preview which tests would be blessed). The hook returns ``(success, reason)`` where ``reason`` is only used when ``success`` is ``False``; a test that cannot be blessed should return ``False`` with an explanation so the failure is reported to the user.
 
 The following example copies the ensemble output of a multi-instance test into the baseline.
 
@@ -554,15 +554,19 @@ The following example copies the ensemble output of a multi-instance test into t
   class MYTEST(SystemTestsCommon):
       ENSEMBLE_FILE_PATTERN = "*.scream_????.h.AVERAGE.*.nc"
 
-      def bless_baseline_phase(self, baseline_dir):
+      def bless_baseline_phase(self, baseline_root, baseline_name):
           """Copy the ensemble output into the baseline.
 
           Args:
-              baseline_dir: Full path of the baseline directory to update.
+              baseline_root: Root directory of the baselines.
+              baseline_name: Name of the baseline under ``baseline_root``.
 
           Returns:
               Tuple of (success, reason).
           """
+          baseline_dir = os.path.join(
+              baseline_root, baseline_name, self._case.get_value("CASEBASEID")
+          )
           run_dir = self._case.get_value("RUNDIR")
           hists = glob.glob(os.path.join(run_dir, self.ENSEMBLE_FILE_PATTERN))
 
@@ -573,6 +577,25 @@ The following example copies the ensemble output of a multi-instance test into t
                   safe_copy(hist, baseline_dir, preserve_meta=False)
 
           return True, None
+
+Baselines that can only be produced by running the test, for example HOMME's, which are built by its own build system, can be blessed by re-running the test with generation on. ``CIME.test_utils.get_create_test_generate_args`` returns the ``create_test`` generate flags for the model's flag mode (``-g <name>`` or ``-g -b <name>``).
+
+.. code-block:: python
+
+  def bless_baseline_phase(self, baseline_root, baseline_name):
+      stat, out, _ = run_cmd(
+          "{}/create_test {} {} --baseline-root {} -o --wait".format(
+              get_scripts_root(),
+              self._case.get_value("CASEBASEID"),
+              get_create_test_generate_args(baseline_name),
+              baseline_root,
+          ),
+          combine_output=True,
+      )
+      if stat != 0:
+          return False, "Baseline regen failed: '{}'".format(out)
+
+      return True, None
 
 Performance baselines
 `````````````````````

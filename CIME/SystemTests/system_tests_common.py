@@ -1098,29 +1098,34 @@ for some of your components.
 
         return success, os.path.dirname(baseline_name), comments
 
-    def bless_baseline_phase(self, baseline_dir):
-        """Bless (update) the baseline in ``baseline_dir`` from this test's results.
+    def bless_baseline_phase(self, baseline_root, baseline_name):
+        """Bless (update) this test's baseline from its results.
 
         This is the subclass' extension point if they need to define a
         custom bless, e.g. for baselines that are not plain history files.
         It is invoked by ``bless_test_results`` for every test it decides to
-        bless, so overrides may modify ``baseline_dir`` unconditionally.
-        ``bless_test_results`` resolves ``baseline_dir`` from its command
-        line rather than from BASECMP_CASE/BASEGEN_CASE, so
-        ``compare_baseline_phase`` and ``generate_baseline_phase`` are
-        deliberately not reused here.
+        bless, so overrides may modify the baseline unconditionally.
+        ``bless_test_results`` resolves ``baseline_root`` and
+        ``baseline_name`` from its command line rather than from
+        BASECMP_CASE/BASEGEN_CASE, so ``compare_baseline_phase`` and
+        ``generate_baseline_phase`` are deliberately not reused here.
 
-        The default compares the case's history files to the baseline and,
-        if they differ, removes stale baseline files and regenerates the
-        baseline.
+        The default compares the case's history files to the baseline in
+        ``baseline_root/baseline_name/CASEBASEID`` and, if they differ,
+        removes stale baseline files and regenerates the baseline.
 
         Args:
-            baseline_dir: Full path of the baseline directory to update.
+            baseline_root: Root directory of the baselines.
+            baseline_name: Name of the baseline under ``baseline_root``.
 
         Returns:
             Tuple of (success, reason). ``reason`` is None unless ``success``
             is False.
         """
+        baseline_dir = os.path.join(
+            baseline_root, baseline_name, self._case.get_value("CASEBASEID")
+        )
+
         success, comments = compare_baseline(
             self._case, baseline_dir=baseline_dir, outfile_suffix=None
         )
