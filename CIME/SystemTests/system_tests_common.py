@@ -26,6 +26,7 @@ from CIME.baselines.performance import (
 )
 from CIME.config import Config
 from CIME.hist_utils import (
+    NO_ORIGINAL,
     compare_baseline,
     compare_test,
     copy_histfiles,

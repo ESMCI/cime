@@ -1,7 +1,6 @@
 import logging
 import os
 import re
-import time
 
 import CIME.compare_namelists
 import CIME.simple_compare
@@ -11,8 +10,6 @@ from CIME.baselines.performance import (
     perf_write_baseline,
 )
 from CIME.case import Case
-from CIME.config import Config
-from CIME.hist_utils import NO_ORIGINAL, compare_baseline, generate_baseline
 from CIME.test_status import (
     ALL_PHASES,
     BASELINE_PHASE,
@@ -25,11 +22,12 @@ from CIME.test_status import (
     THROUGHPUT_PHASE,
     TestStatus,
 )
-from CIME.test_utils import get_test_status_files
+from CIME.test_utils import get_create_test_generate_args, get_test_status_files
 from CIME.utils import (
     CIMEError,
     EnvironmentContext,
     expect,
+    find_system_test,
     get_scripts_root,
     match_any,
     parse_test_name,

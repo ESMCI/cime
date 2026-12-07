@@ -9,6 +9,7 @@ blessing of diffs.
 You may need to load modules for cprnc to work.
 """
 import argparse
+import logging
 import os
 import sys
 

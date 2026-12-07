@@ -8,6 +8,7 @@ import logging
 import os
 
 import CIME.utils
+from CIME.config import Config
 from CIME.test_status import TEST_STATUS_FILENAME
 from CIME.utils import expect
 from CIME.XML.files import Files

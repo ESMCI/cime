@@ -9,9 +9,11 @@ import shutil
 from CIME.build import post_build
 from CIME.status import append_testlog
 from CIME.SystemTests.system_tests_common import SystemTestsCommon
+from CIME.test_utils import get_create_test_generate_args
 from CIME.utils import (
     SharedArea,
     expect,
+    get_scripts_root,
     gzip_existing_file,
     new_lid,
     run_cmd,
