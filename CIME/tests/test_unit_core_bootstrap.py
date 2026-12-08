@@ -1,6 +1,7 @@
 """Unit tests for CIME.core.bootstrap."""
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +16,273 @@ from CIME.core.bootstrap import (
     find_cimeroot,
     get_tools_path,
 )
+
+
+def test_fixup_sys_path_reexport_is_core_function() -> None:
+    from CIME import utils
+
+    assert utils.fixup_sys_path is bootstrap.fixup_sys_path
+
+
+def test_fixup_sys_path_uses_valid_cimeroot_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from CIME import utils
+
+    # Context
+    (tmp_path / "CIME").mkdir()
+    monkeypatch.setenv("CIMEROOT", str(tmp_path))
+    monkeypatch.setattr(sys, "path", ["existing"])
+
+    # Act
+    utils.fixup_sys_path("extra")
+
+    # Assert
+    assert sys.path == [
+        str(tmp_path),
+        str(tmp_path / "CIME" / "Tools"),
+        "extra",
+        "existing",
+    ]
+    assert os.environ["CIMEROOT"] == str(tmp_path)
+
+
+def test_fixup_sys_path_preserves_legacy_order_and_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Context: the legacy function inserts rather than moving existing entries.
+    root = str(tmp_path / "root")
+    tools = str(tmp_path / "tools")
+    extra = "relative/extra"
+    monkeypatch.setattr(bootstrap, "find_cimeroot", lambda: root)
+    monkeypatch.setattr(bootstrap, "get_tools_path", lambda: tools)
+    monkeypatch.setattr(sys, "path", ["other", extra, root, tools])
+    monkeypatch.setenv("CIMEROOT", "unchanged")
+
+    # Act
+    bootstrap.fixup_sys_path(extra)
+
+    # Assert
+    assert sys.path == [root, tools, extra, "other", extra, root, tools]
+    assert os.environ["CIMEROOT"] == "unchanged"
+
+
+@pytest.mark.parametrize(
+    ("initial", "extra_paths", "expected"),
+    [
+        ([], ("extra",), ["root", "tools", "extra"]),
+        (["root", "tools", "extra"], ("extra",), ["root", "tools", "extra"]),
+        (
+            ["extra", "tools", "root"],
+            ("extra",),
+            ["root", "tools", "extra", "tools", "root"],
+        ),
+        (
+            ["other", "extra", "root", "tools"],
+            ("extra", "extra"),
+            ["root", "tools", "extra", "other", "extra", "root", "tools"],
+        ),
+    ],
+)
+def test_fixup_sys_path_legacy_insertion_cases(
+    monkeypatch: pytest.MonkeyPatch,
+    initial: list[str],
+    extra_paths: tuple[str, ...],
+    expected: list[str],
+) -> None:
+    # Context
+    monkeypatch.setattr(bootstrap, "find_cimeroot", lambda: "root")
+    monkeypatch.setattr(bootstrap, "get_tools_path", lambda: "tools")
+    monkeypatch.setattr(sys, "path", initial[:])
+
+    # Act
+    bootstrap.fixup_sys_path(*extra_paths)
+
+    # Assert
+    assert sys.path == expected
+
+
+def test_fixup_sys_path_invalid_cimeroot_falls_back_to_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Context
+    monkeypatch.setattr(sys, "path", ["existing"])
+    monkeypatch.setenv("CIMEROOT", str(tmp_path / "missing"))
+    root = Path(bootstrap.__file__).resolve().parents[2]
+
+    # Act
+    bootstrap.fixup_sys_path("extra")
+
+    # Assert
+    assert sys.path == [str(root), str(root / "CIME" / "Tools"), "extra", "existing"]
+    assert os.environ["CIMEROOT"] == str(tmp_path / "missing")
+
+
+def test_fixup_sys_path_resolves_tools_after_inserting_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Context
+    monkeypatch.setattr(sys, "path", ["existing"])
+    monkeypatch.setattr(bootstrap, "find_cimeroot", lambda: "root")
+
+    def fail_resolving_tools() -> str:
+        assert sys.path == ["root", "existing"]
+        raise RuntimeError("tools unavailable")
+
+    monkeypatch.setattr(bootstrap, "get_tools_path", fail_resolving_tools)
+
+    # Act / Assert
+    with pytest.raises(RuntimeError, match="tools unavailable"):
+        bootstrap.fixup_sys_path("extra")
+    assert sys.path == ["root", "existing"]
+
+
+def test_fixup_sys_path_preserves_late_resolver_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Context: root resolution may replace the Tools resolver.
+    monkeypatch.setattr(sys, "path", [])
+    monkeypatch.setattr(bootstrap, "get_tools_path", lambda: "old_tools")
+
+    def resolve_root() -> str:
+        monkeypatch.setattr(bootstrap, "get_tools_path", lambda: "new_tools")
+        return "root"
+
+    monkeypatch.setattr(bootstrap, "find_cimeroot", resolve_root)
+
+    # Act
+    bootstrap.fixup_sys_path()
+
+    # Assert
+    assert sys.path == ["root", "new_tools"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "scripts/create_newcase",
+        "scripts/create_test",
+        "scripts/create_clone",
+        "scripts/query_config",
+        "scripts/query_testlists",
+        "CIME/scripts/configure",
+        "CIME/Tools/testreporter.py",
+        "CIME/Tools/generate_cylc_workflow.py",
+        "CIME/Tools/xmlconvertors/config_pes_converter.py",
+        "CIME/Tools/xmlconvertors/grid_xml_converter.py",
+    ],
+)
+def test_entrypoint_help_from_outside_checkout(script: str, tmp_path: Path) -> None:
+    # Context
+    root = Path(bootstrap.__file__).resolve().parents[2]
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env["CIMEROOT"] = str(tmp_path / "stale")
+
+    # Act
+    result = subprocess.run(
+        [sys.executable, str(root / script), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    # Assert
+    assert result.returncode == 0, result.stderr
+    assert "usage:" in result.stdout.lower()
+
+
+def test_launcher_help_through_symlink(tmp_path: Path) -> None:
+    # Context
+    root = Path(bootstrap.__file__).resolve().parents[2]
+    launcher = tmp_path / "query_config"
+    launcher.symlink_to(root / "scripts" / "query_config")
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env["CIMEROOT"] = str(tmp_path / "stale")
+
+    # Act
+    result = subprocess.run(
+        [sys.executable, str(launcher), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    # Assert
+    assert result.returncode == 0, result.stderr
+    assert "usage:" in result.stdout.lower()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "CIME/Tools/testreporter.py",
+        "CIME/Tools/generate_cylc_workflow.py",
+        "CIME/Tools/xmlconvertors/config_pes_converter.py",
+        "CIME/Tools/xmlconvertors/grid_xml_converter.py",
+    ],
+)
+def test_tool_symlink_with_external_pythonpath(script: str, tmp_path: Path) -> None:
+    # Context: these tools historically derive their inserted path from the link.
+    root = Path(bootstrap.__file__).resolve().parents[2]
+    launcher = tmp_path / Path(script).name
+    launcher.symlink_to(root / script)
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(root)
+
+    # Act
+    result = subprocess.run(
+        [sys.executable, str(launcher), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    # Assert
+    assert result.returncode == 0, result.stderr
+    assert "usage:" in result.stdout.lower()
+
+
+def test_model_test_config_has_import_precedence(tmp_path: Path) -> None:
+    # Context
+    root = Path(bootstrap.__file__).resolve().parents[2]
+    fake_root = tmp_path / "cime"
+    fake_root.mkdir()
+    config = tmp_path / "cime_config"
+    config.mkdir()
+    (config / "tests.py").write_text('_TESTS = {"model_suite": {}}\n')
+    conflict = tmp_path / "conflict"
+    conflict.mkdir()
+    (conflict / "tests.py").write_text('_TESTS = {"wrong_suite": {}}\n')
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join((str(conflict), str(root)))
+    code = (
+        "import CIME.utils\n"
+        f"CIME.utils.get_cime_root = lambda: {str(fake_root)!r}\n"
+        "import CIME.get_tests\n"
+        "assert 'model_suite' in CIME.get_tests._ALL_TESTS\n"
+        "assert 'wrong_suite' not in CIME.get_tests._ALL_TESTS\n"
+    )
+
+    # Act
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    # Assert
+    assert result.returncode == 0, result.stderr
 
 
 class TestFindCimeroot:
