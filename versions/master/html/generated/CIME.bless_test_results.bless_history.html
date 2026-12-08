@@ -142,8 +142,22 @@
 <h1>CIME.bless_test_results.bless_history<a class="headerlink" href="#cime-bless-test-results-bless-history" title="Link to this heading"></a></h1>
 <dl class="py function">
 <dt class="sig sig-object py" id="CIME.bless_test_results.bless_history">
-<span class="sig-prename descclassname"><span class="pre">CIME.bless_test_results.</span></span><span class="sig-name descname"><span class="pre">bless_history</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">test_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">case</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline_root</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">report_only</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">force</span></span></em><span class="sig-paren">)</span><a class="reference external" href="https://github.com/esmci/cime/blob/master/CIME/bless_test_results.py"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#CIME.bless_test_results.bless_history" title="Link to this definition"></a></dt>
-<dd></dd></dl>
+<span class="sig-prename descclassname"><span class="pre">CIME.bless_test_results.</span></span><span class="sig-name descname"><span class="pre">bless_history</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">test_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">case</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline_root</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">system_test</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference external" href="https://github.com/esmci/cime/blob/master/CIME/bless_test_results.py"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#CIME.bless_test_results.bless_history" title="Link to this definition"></a></dt>
+<dd><p>Bless the history-file baseline of a test.</p>
+<p>The work is delegated to the system test’s <code class="docutils literal notranslate"><span class="pre">bless_baseline_phase</span></code> so
+that tests with non-standard baselines can customize the behavior.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>test_name: Full name of the test being blessed.
+case: Case of the test being blessed.
+baseline_name: Name of the baseline, e.g. <code class="docutils literal notranslate"><span class="pre">master</span></code>.
+baseline_root: Root directory of the baselines.
+system_test: Provides <code class="docutils literal notranslate"><span class="pre">bless_baseline_phase</span></code>; resolved from case when None.</p>
+</dd>
+<dt>Returns:</dt><dd><p>Tuple of (success, reason). <code class="docutils literal notranslate"><span class="pre">reason</span></code> is None unless <code class="docutils literal notranslate"><span class="pre">success</span></code>
+is False.</p>
+</dd>
+</dl>
+</dd></dl>
 
 </section>
 
