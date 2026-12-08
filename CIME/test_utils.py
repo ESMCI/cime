@@ -8,6 +8,7 @@ import logging
 import os
 
 import CIME.utils
+from CIME.config import Config
 from CIME.test_status import TEST_STATUS_FILENAME
 from CIME.utils import expect
 from CIME.XML.files import Files
@@ -176,3 +177,22 @@ def get_test_status_files(test_root, compiler, test_id=None):
         ),
     )
     return test_status_files
+
+
+def get_create_test_generate_args(baseline_name):
+    """Build the ``create_test`` arguments that turn on baseline generation.
+
+    The flag differs between the flag modes, in ``cesm`` mode ``-g`` takes the
+    baseline name while in ``e3sm`` mode ``-g`` is a switch and the name is
+    passed with ``-b``.
+
+    Args:
+        baseline_name: Name of the baseline under the baseline root.
+
+    Returns:
+        Argument string to append to a ``create_test`` command line.
+    """
+    if Config.instance().create_test_flag_mode == "cesm":
+        return "-g {}".format(baseline_name)
+
+    return "-g -b {}".format(baseline_name)

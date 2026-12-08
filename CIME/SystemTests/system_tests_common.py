@@ -26,6 +26,7 @@ from CIME.baselines.performance import (
 )
 from CIME.config import Config
 from CIME.hist_utils import (
+    NO_ORIGINAL,
     compare_baseline,
     compare_test,
     copy_histfiles,
@@ -1097,6 +1098,59 @@ for some of your components.
                     perf_write_baseline(self._case, basegen_dir, cpllog)
 
         return success, os.path.dirname(baseline_name), comments
+
+    def bless_baseline_phase(self, baseline_root, baseline_name):
+        """Bless (update) this test's baseline from its results.
+
+        This is the subclass' extension point if they need to define a
+        custom bless, e.g. for baselines that are not plain history files.
+        It is invoked by ``bless_test_results`` for every test it decides to
+        bless, so overrides may modify the baseline unconditionally.
+        ``bless_test_results`` resolves ``baseline_root`` and
+        ``baseline_name`` from its command line rather than from
+        BASECMP_CASE/BASEGEN_CASE, so ``compare_baseline_phase`` and
+        ``generate_baseline_phase`` are deliberately not reused here.
+
+        The default compares the case's history files to the baseline in
+        ``baseline_root/baseline_name/CASEBASEID`` and, if they differ,
+        removes stale baseline files and regenerates the baseline.
+
+        Args:
+            baseline_root: Root directory of the baselines.
+            baseline_name: Name of the baseline under ``baseline_root``.
+
+        Returns:
+            Tuple of (success, reason). ``reason`` is None unless ``success``
+            is False.
+        """
+        baseline_dir = os.path.join(
+            baseline_root, baseline_name, self._case.get_value("CASEBASEID")
+        )
+
+        success, comments = compare_baseline(
+            self._case, baseline_dir=baseline_dir, outfile_suffix=None
+        )
+        if success:
+            logger.info("Diff appears to have been already resolved.")
+            return True, None
+
+        logger.info(comments)
+
+        # Sometimes, in order to get things passing, files have to be removed
+        # from the baseline area.
+        for line in comments.splitlines():
+            if NO_ORIGINAL in line:
+                file_to_remove = line.split(NO_ORIGINAL)[0].split()[-1].strip("'")
+                logger.info("Removing stale baseline file {}".format(file_to_remove))
+                os.remove(os.path.join(baseline_dir, file_to_remove))
+
+        success, comments = generate_baseline(self._case, baseline_dir=baseline_dir)
+        if not success:
+            return False, "Generate baseline failed: {}".format(comments)
+
+        logger.info(comments)
+
+        return True, None
 
 
 def _days_in_month(year: int, month: int, calendar_type: str = "NO_LEAP") -> int:

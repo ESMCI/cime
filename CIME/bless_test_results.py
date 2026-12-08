@@ -1,7 +1,6 @@
 import logging
 import os
 import re
-import time
 
 import CIME.compare_namelists
 import CIME.simple_compare
@@ -11,8 +10,6 @@ from CIME.baselines.performance import (
     perf_write_baseline,
 )
 from CIME.case import Case
-from CIME.config import Config
-from CIME.hist_utils import NO_ORIGINAL, compare_baseline, generate_baseline
 from CIME.test_status import (
     ALL_PHASES,
     BASELINE_PHASE,
@@ -25,11 +22,12 @@ from CIME.test_status import (
     THROUGHPUT_PHASE,
     TestStatus,
 )
-from CIME.test_utils import get_test_status_files
+from CIME.test_utils import get_create_test_generate_args, get_test_status_files
 from CIME.utils import (
     CIMEError,
     EnvironmentContext,
     expect,
+    find_system_test,
     get_scripts_root,
     match_any,
     parse_test_name,
@@ -86,8 +84,6 @@ def _bless_throughput(
     test_name,
     baseline_root,
     baseline_name,
-    report_only,
-    force,
 ):
     success = True
     reason = None
@@ -111,15 +107,12 @@ def _bless_throughput(
     else:
         logger.info(comment)
 
-        if not report_only and (
-            force or input("Update this diff (y/n)? ").upper() in ["Y", "YES"]
-        ):
-            try:
-                perf_write_baseline(case, baseline_dir, memory=False)
-            except Exception as e:
-                success = False
+        try:
+            perf_write_baseline(case, baseline_dir, memory=False)
+        except Exception as e:
+            success = False
 
-                reason = f"Failed to write baseline throughput for {test_name!r}: {e!s}"
+            reason = f"Failed to write baseline throughput for {test_name!r}: {e!s}"
 
     return success, reason
 
@@ -129,8 +122,6 @@ def _bless_memory(
     test_name,
     baseline_root,
     baseline_name,
-    report_only,
-    force,
 ):
     success = True
     reason = None
@@ -154,15 +145,14 @@ def _bless_memory(
     else:
         logger.info(comment)
 
-        if not report_only and (
-            force or input("Update this diff (y/n)? ").upper() in ["Y", "YES"]
-        ):
-            try:
-                perf_write_baseline(case, baseline_dir, throughput=False)
-            except Exception as e:
-                success = False
+        try:
+            perf_write_baseline(case, baseline_dir, throughput=False)
+        except Exception as e:
+            success = False
 
-                reason = f"Failed to write baseline memory usage for test {test_name!r}: {e!s}"
+            reason = (
+                f"Failed to write baseline memory usage for test {test_name!r}: {e!s}"
+            )
 
     return success, reason
 
@@ -170,8 +160,6 @@ def _bless_memory(
 ###############################################################################
 def bless_namelists(
     test_name,
-    report_only,
-    force,
     pes_file,
     baseline_name,
     baseline_root,
@@ -185,85 +173,90 @@ def bless_namelists(
 
     # Update namelist files
     logger.info("Test '{}' had namelist diff".format(test_name))
-    if not report_only and (
-        force or input("Update namelists (y/n)? ").upper() in ["Y", "YES"]
-    ):
-        config = Config.instance()
+    create_test_gen_args = " {} ".format(get_create_test_generate_args(baseline_name))
 
-        create_test_gen_args = (
-            " -g {} ".format(baseline_name)
-            if config.create_test_flag_mode == "cesm"
-            else " -g -b {} ".format(baseline_name)
+    if new_test_root is not None:
+        create_test_gen_args += " --test-root={0} --output-root={0} ".format(
+            new_test_root
         )
+    if new_test_id is not None:
+        create_test_gen_args += " -t {}".format(new_test_id)
 
-        if new_test_root is not None:
-            create_test_gen_args += " --test-root={0} --output-root={0} ".format(
-                new_test_root
-            )
-        if new_test_id is not None:
-            create_test_gen_args += " -t {}".format(new_test_id)
+    if pes_file is not None:
+        create_test_gen_args += " --pesfile {}".format(pes_file)
 
-        if pes_file is not None:
-            create_test_gen_args += " --pesfile {}".format(pes_file)
+    stat, out, _ = run_cmd(
+        "{}/create_test {} --namelists-only {} --baseline-root {} -o".format(
+            get_scripts_root(), test_name, create_test_gen_args, baseline_root
+        ),
+        combine_output=True,
+    )
+    if stat != 0:
+        return False, "Namelist regen failed: '{}'".format(out)
 
-        stat, out, _ = run_cmd(
-            "{}/create_test {} --namelists-only {} --baseline-root {} -o".format(
-                get_scripts_root(), test_name, create_test_gen_args, baseline_root
-            ),
-            combine_output=True,
-        )
-        if stat != 0:
-            return False, "Namelist regen failed: '{}'".format(out)
-        else:
-            return True, None
-    else:
-        return True, None
+    return True, None
 
 
-def bless_history(test_name, case, baseline_name, baseline_root, report_only, force):
+def _load_system_test(case):
+    """Instantiate the case's system test so its bless hook can be used.
+
+    Args:
+        case: Case of the test being blessed.
+
+    Returns:
+        SystemTestsCommon instance for the case's TESTCASE.
+
+    Raises:
+        CIMEError: If the test class cannot be found, imported or
+            instantiated. Any failure is converted so ``bless_test_results``
+            reports it as a per-test bless failure instead of aborting the
+            whole run.
+    """
+    testcase = case.get_value("TESTCASE")
+
+    try:
+        return find_system_test(testcase, case)(case)
+    except Exception as e:
+        raise CIMEError(
+            "Could not load system test {!r} for custom bless: {}".format(testcase, e)
+        ) from e
+
+
+def bless_history(
+    test_name,
+    case,
+    baseline_name,
+    baseline_root,
+    system_test=None,
+):
+    """Bless the history-file baseline of a test.
+
+    The work is delegated to the system test's ``bless_baseline_phase`` so
+    that tests with non-standard baselines can customize the behavior.
+
+    Args:
+        test_name: Full name of the test being blessed.
+        case: Case of the test being blessed.
+        baseline_name: Name of the baseline, e.g. ``master``.
+        baseline_root: Root directory of the baselines.
+        system_test: Provides ``bless_baseline_phase``; resolved from case when None.
+
+    Returns:
+        Tuple of (success, reason). ``reason`` is None unless ``success``
+        is False.
+    """
     real_user = case.get_value("REALUSER")
     with EnvironmentContext(USER=real_user):
 
-        baseline_full_dir = os.path.join(
-            baseline_root, baseline_name, case.get_value("CASEBASEID")
-        )
+        if system_test is None:
+            system_test = _load_system_test(case)
 
-        cmp_result, cmp_comments = compare_baseline(
-            case, baseline_dir=baseline_full_dir, outfile_suffix=None
-        )
-        if cmp_result:
-            logger.info("Diff appears to have been already resolved.")
-            return True, None
-        else:
-            logger.info(cmp_comments)
-            if not report_only and (
-                force or input("Update this diff (y/n)? ").upper() in ["Y", "YES"]
-            ):
-                # Sometimes, in order to get things passing, files have to be removed
-                # from the baseline area.
-                for line in cmp_comments.splitlines():
-                    if NO_ORIGINAL in line:
-                        file_to_remove = (
-                            line.split(NO_ORIGINAL)[0].split()[-1].strip("'")
-                        )
-                        logger.info(
-                            "Removing stale baseline file {}".format(file_to_remove)
-                        )
-                        os.remove(os.path.join(baseline_full_dir, file_to_remove))
+        success, reason = system_test.bless_baseline_phase(baseline_root, baseline_name)
 
-                gen_result, gen_comments = generate_baseline(
-                    case, baseline_dir=baseline_full_dir
-                )
-                if not gen_result:
-                    logger.warning(
-                        "Hist file bless FAILED for test {}".format(test_name)
-                    )
-                    return False, "Generate baseline failed: {}".format(gen_comments)
-                else:
-                    logger.info(gen_comments)
-                    return True, None
-            else:
-                return True, None
+        if not success:
+            logger.warning("Hist file bless FAILED for test {}".format(test_name))
+
+        return success, reason
 
 
 def bless_test_results(
@@ -274,8 +267,6 @@ def bless_test_results(
     test_id=None,
     namelists_only=False,
     hist_only=False,
-    report_only=False,
-    force=False,
     pes_file=None,
     bless_tests=None,
     no_skip_pass=False,
@@ -435,9 +426,6 @@ def bless_test_results(
                     )
                 )
             else:
-                if not force:
-                    time.sleep(2)
-
                 try:
                     _bless_test(
                         test_name,
@@ -452,8 +440,6 @@ def bless_test_results(
                         pes_file,
                         new_test_root,
                         new_test_id,
-                        report_only,
-                        force,
                     )
                 except BlessError as e:
                     for reason in e:
@@ -508,8 +494,6 @@ def _bless_test(
     pes_file,
     new_test_root,
     new_test_id,
-    report_only,
-    force,
 ):
     with Case(test_dir) as case:
         # Resolve baseline_name and baseline_root
@@ -538,8 +522,6 @@ def _bless_test(
         if nl_bless:
             success, reason = bless_namelists(
                 test_name,
-                report_only,
-                force,
                 pes_file,
                 baseline_name_resolved,
                 baseline_root_resolved,
@@ -551,18 +533,12 @@ def _bless_test(
 
         # Bless hist files
         if hist_bless:
-            if "HOMME" in test_name:
-                success = False
-                reason = "HOMME tests cannot be blessed with bless_for_tests"
-            else:
-                success, reason = bless_history(
-                    test_name,
-                    case,
-                    baseline_name_resolved,
-                    baseline_root_resolved,
-                    report_only,
-                    force,
-                )
+            success, reason = bless_history(
+                test_name,
+                case,
+                baseline_name_resolved,
+                baseline_root_resolved,
+            )
 
             if not success:
                 bless_errors.append(reason)
@@ -573,8 +549,6 @@ def _bless_test(
                 test_name,
                 baseline_root_resolved,
                 baseline_name_resolved,
-                report_only,
-                force,
             )
 
             if not success:
@@ -586,8 +560,6 @@ def _bless_test(
                 test_name,
                 baseline_root_resolved,
                 baseline_name_resolved,
-                report_only,
-                force,
             )
 
             if not success:

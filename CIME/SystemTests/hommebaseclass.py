@@ -4,14 +4,17 @@ CIME HOMME test. This class inherits from SystemTestsCommon
 
 import logging
 import os
+import re
 import shutil
 
 from CIME.build import post_build
 from CIME.status import append_testlog
 from CIME.SystemTests.system_tests_common import SystemTestsCommon
+from CIME.test_utils import get_create_test_generate_args
 from CIME.utils import (
     SharedArea,
     expect,
+    get_scripts_root,
     gzip_existing_file,
     new_lid,
     run_cmd,
@@ -20,8 +23,50 @@ from CIME.utils import (
 
 logger = logging.getLogger(__name__)
 
+# Markers written by HOMME's ctest wrapper scripts (test/reg_test/run_tests)
+# when a test fails for a reason other than differing from the baseline.
+_CHECK_RUN_FAIL_MARKERS = (
+    "run failed for test",
+    "did not pass",
+    "timed out",
+    "Timeout",
+    "failed with message",
+    "TOL EXCEEDED",
+    "No RMS differences found",
+)
+# Marker written by diff_output.sh when cprnc finds the baseline differs.
+_CHECK_DIFF_MARKER = "The files are different or missing"
+# ctest summary lines, e.g. "\t  3 - swtc1 (Failed)"
+_CTEST_FAILED_LINE = re.compile(r"^\s*\d+ - \S+ \(")
+
+
+def get_check_diff_summary(log_text):
+    """Classify a failed HOMME ``check`` target as a baseline diff.
+
+    Args:
+        log_text (str): Contents of the ``homme.log`` produced by ``cmake -t check``.
+
+    Returns:
+        str or None: Lines summarizing the diff, or ``None`` when the log shows no diff or any failure that is not a baseline diff.
+    """
+    if _CHECK_DIFF_MARKER not in log_text:
+        return None
+
+    if any(marker in log_text for marker in _CHECK_RUN_FAIL_MARKERS):
+        return None
+
+    return "\n".join(
+        line
+        for line in log_text.splitlines()
+        if _CHECK_DIFF_MARKER in line or _CTEST_FAILED_LINE.match(line)
+    )
+
 
 class HommeBase(SystemTestsCommon):
+    # Set by run_phase when the baseline comparison diffs; reported by
+    # compare_baseline_phase so the framework records a BASELINE DIFF.
+    _check_diff_summary = None
+
     def __init__(self, case, **kwargs):
         """
         initialize an object interface to the SMS system test
@@ -213,10 +258,20 @@ class HommeBase(SystemTestsCommon):
                     from_dir=exeroot,
                 )[0]
 
+        with open(log, "r") as fd:
+            log_text = fd.read()
+
         # Add homme.log output to TestStatus.log so that it can
         # appear on the dashboard. Otherwise, the TestStatus.log
         # is pretty useless for this test.
-        append_testlog(open(log, "r").read())
+        append_testlog(log_text)
+
+        if stat != 0 and compare:
+            # The check target also runs the baseline comparison, so a failure
+            # caused only by a diff is a BASELINE DIFF, not a RUN FAIL.
+            self._check_diff_summary = get_check_diff_summary(log_text)
+            if self._check_diff_summary is not None:
+                stat = 0
 
         if stat == 0:
             # Gzip the log file to be consistent with other CIME cases (bldglogs)
@@ -231,4 +286,24 @@ class HommeBase(SystemTestsCommon):
         return True, "skip", "skip"
 
     def compare_baseline_phase(self):
-        return True, "skip", "skip"
+        if self._check_diff_summary is not None:
+            return False, "DIFF", self._check_diff_summary
+
+        return True, "", ""
+
+    def bless_baseline_phase(self, baseline_root, baseline_name):
+        # HOMME baselines are produced by its own build system during the run
+        # phase, so re-run the test with baseline generation on.
+        stat, out, _ = run_cmd(
+            "{}/create_test {} {} --baseline-root {} -o --wait".format(
+                get_scripts_root(),
+                self._case.get_value("CASEBASEID"),
+                get_create_test_generate_args(baseline_name),
+                baseline_root,
+            ),
+            combine_output=True,
+        )
+        if stat != 0:
+            return False, "HOMME baseline regen failed: '{}'".format(out)
+
+        return True, None

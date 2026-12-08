@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import ast
 import os
 import tempfile
 import gzip
@@ -8,7 +9,9 @@ from re import A
 from unittest import mock
 from pathlib import Path
 
+import CIME.SystemTests
 from CIME.config import Config
+from CIME.hist_utils import NO_ORIGINAL
 from CIME.SystemTests.system_tests_common import (
     SystemTestsCommon,
     _format_elapsed_model_time,
@@ -111,7 +114,160 @@ def create_mock_case(tempdir, idx=None, cpllog_data=None):
     return case, caseroot, baseline_root, run_dir
 
 
+def create_system_test(tempdir):
+    """Create a SystemTestsCommon with a mock case, returning (test, case, baseline_root)."""
+    case, caseroot, baseline_root, _ = create_mock_case(tempdir)
+
+    case.get_value.side_effect = [
+        str(caseroot),
+        "SMS.f19_g16.S.docker_gnu",
+        "mct",
+        None,
+    ]
+
+    common = SystemTestsCommon(case)
+
+    case.get_value.side_effect = {"CASEBASEID": "SMS.f19_g16.S.docker_gnu"}.get
+
+    return common, case, baseline_root
+
+
+def find_set_value_calls_in_init(path):
+    """Return ``(class, lineno)`` for each ``set_value`` call inside an ``__init__``."""
+    tree = ast.parse(Path(path).read_text())
+    hits = []
+
+    for cls in (node for node in tree.body if isinstance(node, ast.ClassDef)):
+        for init in (
+            node
+            for node in cls.body
+            if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+        ):
+            for node in ast.walk(init):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "set_value"
+                ):
+                    hits.append((cls.name, node.lineno))
+
+    return hits
+
+
+def test_system_tests_init_does_not_call_set_value():
+    # Context: bless_test_results instantiates system tests on read-only
+    # cases, so __init__ must not modify the case
+    system_tests_dir = Path(CIME.SystemTests.__file__).parent
+
+    # Act
+    offenders = {
+        path.name: hits
+        for path in sorted(system_tests_dir.glob("*.py"))
+        if (hits := find_set_value_calls_in_init(path))
+    }
+
+    # Assert
+    assert offenders == {}
+
+
 class TestUnitSystemTests:
+    @mock.patch("CIME.SystemTests.system_tests_common.generate_baseline")
+    @mock.patch("CIME.SystemTests.system_tests_common.compare_baseline")
+    def test_bless_baseline_phase_already_resolved(
+        self, compare_baseline, generate_baseline
+    ):
+        with tempfile.TemporaryDirectory() as tempdir:
+            # Context
+            common, case, baseline_root = create_system_test(tempdir)
+            baseline_dir = str(baseline_root / "master" / "SMS.f19_g16.S.docker_gnu")
+
+            # Mocks
+            compare_baseline.return_value = (True, "")
+
+            # Act
+            success, reason = common.bless_baseline_phase(str(baseline_root), "master")
+
+            # Assert
+            assert success
+            assert reason is None
+            compare_baseline.assert_called_once_with(
+                case, baseline_dir=baseline_dir, outfile_suffix=None
+            )
+            generate_baseline.assert_not_called()
+
+    @mock.patch("CIME.SystemTests.system_tests_common.generate_baseline")
+    @mock.patch("CIME.SystemTests.system_tests_common.compare_baseline")
+    def test_bless_baseline_phase_diff(self, compare_baseline, generate_baseline):
+        with tempfile.TemporaryDirectory() as tempdir:
+            # Context
+            common, case, baseline_root = create_system_test(tempdir)
+            baseline_dir = str(baseline_root / "master" / "SMS.f19_g16.S.docker_gnu")
+
+            # Mocks
+            compare_baseline.return_value = (False, "DIFF")
+            generate_baseline.return_value = (True, "generated")
+
+            # Act
+            success, reason = common.bless_baseline_phase(str(baseline_root), "master")
+
+            # Assert
+            assert success
+            assert reason is None
+            generate_baseline.assert_called_once_with(case, baseline_dir=baseline_dir)
+
+    @mock.patch("CIME.SystemTests.system_tests_common.generate_baseline")
+    @mock.patch("CIME.SystemTests.system_tests_common.compare_baseline")
+    def test_bless_baseline_phase_generate_fail(
+        self, compare_baseline, generate_baseline
+    ):
+        with tempfile.TemporaryDirectory() as tempdir:
+            # Context
+            common, _, baseline_root = create_system_test(tempdir)
+            baseline_dir = str(baseline_root / "master" / "SMS.f19_g16.S.docker_gnu")
+
+            # Mocks
+            compare_baseline.return_value = (False, "DIFF")
+            generate_baseline.return_value = (False, "no permission")
+
+            # Act
+            success, reason = common.bless_baseline_phase(str(baseline_root), "master")
+
+            # Assert
+            assert not success
+            assert reason == "Generate baseline failed: no permission"
+
+    @mock.patch("CIME.SystemTests.system_tests_common.generate_baseline")
+    @mock.patch("CIME.SystemTests.system_tests_common.compare_baseline")
+    def test_bless_baseline_phase_removes_stale_files(
+        self, compare_baseline, generate_baseline
+    ):
+        with tempfile.TemporaryDirectory() as tempdir:
+            # Context
+            common, _, baseline_root = create_system_test(tempdir)
+            baseline_dir = baseline_root / "master" / "SMS.f19_g16.S.docker_gnu"
+            baseline_dir.mkdir(parents=True)
+            stale = baseline_dir / "cpl.hi.stale.nc"
+            stale.touch()
+            kept = baseline_dir / "cpl.hi.kept.nc"
+            kept.touch()
+            comments = (
+                f"    File 'cpl.hi.kept.nc' did not match\n"
+                f"    File 'cpl.hi.stale.nc' {NO_ORIGINAL} in '/tmp/run' with suffix 'None'\n"
+            )
+
+            # Mocks
+            compare_baseline.return_value = (False, comments)
+            generate_baseline.return_value = (True, "")
+
+            # Act
+            success, _ = common.bless_baseline_phase(str(baseline_root), "master")
+
+            # Assert
+            assert success
+            assert not stale.exists()
+            assert kept.exists()
+            generate_baseline.assert_called_once()
+
     @mock.patch("CIME.SystemTests.system_tests_common.load_coupler_customization")
     @mock.patch("CIME.SystemTests.system_tests_common.append_testlog")
     @mock.patch("CIME.SystemTests.system_tests_common.perf_get_memory_list")
