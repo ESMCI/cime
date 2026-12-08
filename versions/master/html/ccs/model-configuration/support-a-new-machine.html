@@ -165,15 +165,151 @@ Understanding how to compile and run the program fhello_world_mpi.F90 shown here
 </div>
 </section>
 <section id="linux-and-mac-support">
-<h2>Linux and Mac Support<a class="headerlink" href="#linux-and-mac-support" title="Link to this heading"></a></h2>
+<h2>Linux and Mac support<a class="headerlink" href="#linux-and-mac-support" title="Link to this heading"></a></h2>
 <p>Your model distribution may include generic machine definitions in the model’s <code class="docutils literal notranslate"><span class="pre">config_machines.xml</span></code> file.
 The location of this file is model-dependent and is set by the <code class="docutils literal notranslate"><span class="pre">MACHINES_SPEC_FILE</span></code> entry in the model’s <code class="docutils literal notranslate"><span class="pre">config_files.xml</span></code> (see <a class="reference internal" href="variables/machine.html#model-config-machines"><span class="std std-ref">MACHINES_SPEC_FILE</span></a>); refer to your model repository for the exact path.
 Please see the instructions in the file to create the directory structure and use these generic machine definitions.</p>
-<p>Additionally, the CESM repository automatically supports macOS (<strong>Darwin</strong>) out of the box for both Apple Silicon (M1/M2/M3/M4) and Intel Macs using Homebrew or MacPorts:</p>
+<section id="the-generic-macos-machine">
+<span id="macos-generic-machine"></span><h3>The generic macos machine<a class="headerlink" href="#the-generic-macos-machine" title="Link to this heading"></a></h3>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This section is specific to CESM. Consult your model’s documentation for the equivalent procedure.</p>
+</div>
+<p>CESM provides a generic machine named <code class="docutils literal notranslate"><span class="pre">macos</span></code> for Macs using the GNU compilers, with libraries (MPI, NetCDF, etc.) installed from a package manager such as Homebrew, MacPorts or Spack.
+Its definition is in <strong>$SRCROOT/ccs_config/machines/macos/config_machines.xml</strong>; the <code class="docutils literal notranslate"><span class="pre">&lt;DESC&gt;</span></code> block in that file is the authoritative reference for the settings described here.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This machine was previously named <code class="docutils literal notranslate"><span class="pre">homebrew</span></code>. If you have existing scripts or settings that use <code class="docutils literal notranslate"><span class="pre">--machine</span> <span class="pre">homebrew</span></code>, change them to use <code class="docutils literal notranslate"><span class="pre">macos</span></code>.</p>
+</div>
+<p>The <code class="docutils literal notranslate"><span class="pre">macos</span></code> machine is <strong>not</strong> detected automatically from your machine’s hostname.
+Select it in one of these ways:</p>
 <ul class="simple">
-<li><p><strong>OS-Level Macro Resolution:</strong> When running on macOS (<code class="docutils literal notranslate"><span class="pre">OS=Darwin</span></code>), CIME automatically detects your package manager prefix (<code class="docutils literal notranslate"><span class="pre">/opt/homebrew</span></code> or <code class="docutils literal notranslate"><span class="pre">/usr/local</span></code>), sets up GCC/gfortran compiler flags (<code class="docutils literal notranslate"><span class="pre">gnu_Darwin.cmake</span></code>), and applies necessary bounds-checking workarounds (<code class="docutils literal notranslate"><span class="pre">Depends.Darwin.gnu</span></code>).</p></li>
-<li><p><strong>Zero-Config Case Setup:</strong> Mac users can run <code class="docutils literal notranslate"><span class="pre">create_newcase</span></code> or <code class="docutils literal notranslate"><span class="pre">create_test</span></code> without passing <code class="docutils literal notranslate"><span class="pre">--machine</span> <span class="pre">homebrew</span></code> or maintaining custom XML files in <code class="docutils literal notranslate"><span class="pre">~/.cime/config_machines.xml</span></code>.</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">--machine</span> <span class="pre">macos</span></code> to each <strong>create_newcase</strong> or <strong>create_test</strong> command.</p></li>
+<li><p>Set the <code class="docutils literal notranslate"><span class="pre">CIME_MACHINE</span></code> environment variable, e.g., <code class="docutils literal notranslate"><span class="pre">export</span> <span class="pre">CIME_MACHINE=macos</span></code>.</p></li>
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">MACHINE=macos</span></code> in the <strong>[main]</strong> section of <strong>$HOME/.cime/config</strong> (see <a class="reference internal" href="../user-config.html#ccs-user-config"><span class="std std-ref">User Config</span></a>).</p></li>
 </ul>
+<p>Without any further configuration, the <code class="docutils literal notranslate"><span class="pre">macos</span></code> machine:</p>
+<ul class="simple">
+<li><p>Uses <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> as the default MPI library if <code class="docutils literal notranslate"><span class="pre">ompi_info</span></code> is in your <code class="docutils literal notranslate"><span class="pre">PATH</span></code>, and <code class="docutils literal notranslate"><span class="pre">mpich</span></code> otherwise.
+Use the <code class="docutils literal notranslate"><span class="pre">--mpilib</span></code> argument of <strong>create_newcase</strong> or <strong>create_test</strong> to choose a different MPI library.</p></li>
+<li><p>Sets <code class="docutils literal notranslate"><span class="pre">MAX_TASKS_PER_NODE</span></code> and <code class="docutils literal notranslate"><span class="pre">MAX_MPITASKS_PER_NODE</span></code> to the number of performance cores on your machine.</p></li>
+<li><p>Sets <code class="docutils literal notranslate"><span class="pre">CIME_OUTPUT_ROOT</span></code>, <code class="docutils literal notranslate"><span class="pre">DIN_LOC_ROOT</span></code> and <code class="docutils literal notranslate"><span class="pre">BASELINE_ROOT</span></code> to the <strong>scratch</strong>, <strong>cesm-inputdata</strong> and <strong>cesm-baselines</strong> subdirectories of <strong>$HOME/projects</strong>, respectively.</p></li>
+<li><p>Finds NetCDF using <code class="docutils literal notranslate"><span class="pre">nc-config</span> <span class="pre">--prefix</span></code> (for NetCDF-C) and <code class="docutils literal notranslate"><span class="pre">nf-config</span> <span class="pre">--prefix</span></code> (for NetCDF-Fortran).</p></li>
+<li><p>Builds PIO as part of the model build.</p></li>
+<li><p>Uses no batch system.</p></li>
+</ul>
+<section id="customizing-the-macos-machine-with-environment-variables">
+<h4>Customizing the macos machine with environment variables<a class="headerlink" href="#customizing-the-macos-machine-with-environment-variables" title="Link to this heading"></a></h4>
+<p>You customize the <code class="docutils literal notranslate"><span class="pre">macos</span></code> machine for your system by setting environment variables in your shell, e.g., in <strong>~/.bashrc</strong>.
+You do not need to edit any XML files.</p>
+<p>At a minimum, you must set <code class="docutils literal notranslate"><span class="pre">ESMFMKFILE</span></code> (or its compiler- and MPI-specific form, described below) to build CESM.
+The other variables are needed only in certain situations.</p>
+<p>The following variables override the machine’s default settings:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 30.0%" />
+<col style="width: 70.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Variable</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">CIME_MACOS_ROOTDIR</span></code></p></td>
+<td><p>Parent directory of the <strong>scratch</strong> (<code class="docutils literal notranslate"><span class="pre">CIME_OUTPUT_ROOT</span></code>), <strong>cesm-inputdata</strong> (<code class="docutils literal notranslate"><span class="pre">DIN_LOC_ROOT</span></code>) and <strong>cesm-baselines</strong> (<code class="docutils literal notranslate"><span class="pre">BASELINE_ROOT</span></code>) directories.
+Default: <strong>$HOME/projects</strong>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">CIME_MACOS_NUM_CORES</span></code></p></td>
+<td><p>Number of cores available for running (<code class="docutils literal notranslate"><span class="pre">MAX_TASKS_PER_NODE</span></code> and <code class="docutils literal notranslate"><span class="pre">MAX_MPITASKS_PER_NODE</span></code>).
+Default: the number of performance cores.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">CIME_MACOS_CPRNC</span></code></p></td>
+<td><p>Path to a pre-built <strong>cprnc</strong> executable.
+Default: <strong>cprnc</strong> is built when a test needs it.</p></td>
+</tr>
+</tbody>
+</table>
+<p>The following variables are set in the case’s environment:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 30.0%" />
+<col style="width: 70.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Variable</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ESMFMKFILE</span></code></p></td>
+<td><p>Path to the <strong>esmf.mk</strong> file of an ESMF library built with the case’s compiler and MPI library.
+Required to build CESM.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NETCDF_C_PATH</span></code>, <code class="docutils literal notranslate"><span class="pre">NETCDF_FORTRAN_PATH</span></code></p></td>
+<td><p>NetCDF-C and NetCDF-Fortran install directories (which may be the same).
+Default: the output of <code class="docutils literal notranslate"><span class="pre">nc-config</span> <span class="pre">--prefix</span></code> and <code class="docutils literal notranslate"><span class="pre">nf-config</span> <span class="pre">--prefix</span></code>, respectively.
+(<code class="docutils literal notranslate"><span class="pre">NETCDF_PATH</span></code> is ignored by this machine.)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PIO</span></code>, <code class="docutils literal notranslate"><span class="pre">PIO_VERSION_MAJOR</span></code>, <code class="docutils literal notranslate"><span class="pre">PIO_TYPENAME_VALID_VALUES</span></code></p></td>
+<td><p>Install directory of a pre-built PIO library, its major version (e.g., <code class="docutils literal notranslate"><span class="pre">2</span></code>) and the I/O types it supports (e.g., <code class="docutils literal notranslate"><span class="pre">netcdf</span></code> or <code class="docutils literal notranslate"><span class="pre">netcdf,netcdf4c</span></code>).
+Set all of these or none of them.
+Default: PIO is built as part of the model build.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PFUNIT_PATH</span></code></p></td>
+<td><p>pFUnit install directory.
+Required for <a class="reference internal" href="fortran-unit-testing.html#unit-testing"><span class="std std-ref">Fortran unit tests</span></a>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">MPISERIAL</span></code></p></td>
+<td><p>Path to a pre-built mpi-serial library.
+Required by some unit test builds.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Each variable <code class="docutils literal notranslate"><span class="pre">FOO</span></code> in the second table can be set in either of two ways:</p>
+<ol class="arabic simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">CIME_MACOS_&lt;COMPILER&gt;_&lt;MPILIB&gt;_FOO</span></code>, where <code class="docutils literal notranslate"><span class="pre">&lt;COMPILER&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;MPILIB&gt;</span></code> are the case’s compiler and MPI library, converted to uppercase with hyphens removed (e.g., <code class="docutils literal notranslate"><span class="pre">CIME_MACOS_GNU_OPENMPI_ESMFMKFILE</span></code> or <code class="docutils literal notranslate"><span class="pre">CIME_MACOS_GNU_MPISERIAL_PIO</span></code>).
+Use this form if you have builds for multiple compiler/MPI combinations: each case automatically uses the build that matches its compiler and MPI library.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">FOO</span></code> itself.
+Use this form if you have a single set of builds, or if <code class="docutils literal notranslate"><span class="pre">FOO</span></code> is set by a module that you load yourself.</p></li>
+</ol>
+<p>If both forms are set, the first takes precedence. If neither is set, <code class="docutils literal notranslate"><span class="pre">FOO</span></code> is left unset.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>CIME reads these environment variables each time it loads a case’s environment (e.g., in <strong>case.setup</strong>, <strong>case.build</strong> and <strong>case.submit</strong>), not just when the case is created.
+Keep them consistent for the life of a case.
+If you rely on <strong>nc-config</strong> and <strong>nf-config</strong> to find NetCDF, the same applies to your <code class="docutils literal notranslate"><span class="pre">PATH</span></code>.</p>
+</div>
+<p>Using a pre-built PIO library is optional, but recommended.
+If you use one, build ESMF against it (by setting <code class="docutils literal notranslate"><span class="pre">ESMF_PIO=external</span></code>, <code class="docutils literal notranslate"><span class="pre">ESMF_PIO_INCLUDE</span></code> and <code class="docutils literal notranslate"><span class="pre">ESMF_PIO_LIBPATH</span></code> when building ESMF) so that CESM and ESMF use the same PIO library.</p>
+<p>For <a class="reference internal" href="fortran-unit-testing.html#unit-testing"><span class="std std-ref">Fortran unit tests</span></a>, we recommend a second ESMF library built with <code class="docutils literal notranslate"><span class="pre">ESMF_COMM=mpiuni</span></code>.
+If you instead reuse an MPI-based ESMF library, set <code class="docutils literal notranslate"><span class="pre">HWLOC_COMPONENTS=-opencl</span></code> in your environment.</p>
+<p>The following example supports <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> for model runs and <code class="docutils literal notranslate"><span class="pre">mpi-serial</span></code> for unit tests.
+It uses pre-built PIO libraries and finds NetCDF with <strong>nc-config</strong> and <strong>nf-config</strong>.
+Note that each MPI library needs its own ESMF and PIO builds.
+Replace the paths with the locations of your own builds:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MODEL</span><span class="o">=</span>cesm
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACHINE</span><span class="o">=</span>macos
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_CPRNC</span><span class="o">=</span><span class="nv">$HOME</span>/cprnc/cprnc
+
+<span class="c1"># Settings for cases using the gnu compiler and openmpi</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_OPENMPI_ESMFMKFILE</span><span class="o">=</span><span class="nv">$HOME</span>/esmf_openmpi/lib/libg/Darwin.gfortranclang.64.openmpi.default/esmf.mk
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_OPENMPI_PIO</span><span class="o">=</span><span class="nv">$HOME</span>/pio_openmpi
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_OPENMPI_PIO_VERSION_MAJOR</span><span class="o">=</span><span class="m">2</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_OPENMPI_PIO_TYPENAME_VALID_VALUES</span><span class="o">=</span>netcdf
+
+<span class="c1"># Settings for cases (e.g., unit tests) using the gnu compiler and mpi-serial</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_MPISERIAL_ESMFMKFILE</span><span class="o">=</span><span class="nv">$HOME</span>/esmf_mpiuni/lib/libg/Darwin.gfortranclang.64.mpiuni.default/esmf.mk
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_MPISERIAL_PIO</span><span class="o">=</span><span class="nv">$HOME</span>/pio_mpiserial
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_MPISERIAL_PIO_VERSION_MAJOR</span><span class="o">=</span><span class="m">2</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_MPISERIAL_PIO_TYPENAME_VALID_VALUES</span><span class="o">=</span>netcdf
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_MPISERIAL_PFUNIT_PATH</span><span class="o">=</span><span class="nv">$HOME</span>/pfunit/install
+<span class="nb">export</span><span class="w"> </span><span class="nv">CIME_MACOS_GNU_MPISERIAL_MPISERIAL</span><span class="o">=</span><span class="nv">$HOME</span>/mpi-serial
+</pre></div>
+</div>
+<p>If you need to change settings that these environment variables do not cover, copy the <code class="docutils literal notranslate"><span class="pre">macos</span></code> machine definition into <strong>$HOME/.cime</strong> and modify it, as described in <a class="reference internal" href="#steps-for-porting">Steps for porting</a>.</p>
+</section>
+</section>
 </section>
 <section id="about-config-machines-xml">
 <span id="config-machines-schema-versions"></span><h2>About config_machines.xml<a class="headerlink" href="#about-config-machines-xml" title="Link to this heading"></a></h2>
