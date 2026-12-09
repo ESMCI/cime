@@ -31,13 +31,15 @@ deprecated argument actions, replace imports as follows::
 
     # After
     from CIME.core.argparse import deprecate_action
-    from CIME.core.imports import import_and_run_sub_or_cmd, import_from_file
+    from CIME.core.imports import import_from_file
+    from CIME.core.runner import import_and_run_sub_or_cmd
 
 The component dispatcher now looks up ``fixup_sys_path`` and ``expect`` in
-``CIME.core.imports``; update test patches of those dependencies accordingly.
+``CIME.core.runner``; update test patches of those dependencies accordingly.
 Its fallback still resolves ``CIME.utils.run_sub_or_cmd`` at call time for
 compatibility. The existing ``CIME.utils.import_and_run_sub_or_cmd`` import
-remains an alias of the core function.
+and the earlier ``CIME.core.imports.import_and_run_sub_or_cmd`` path remain
+aliases of the core function.
 
 Logging
 ~~~~~~~

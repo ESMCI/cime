@@ -8,7 +8,7 @@ import logging
 import os
 import time
 
-from CIME.core.imports import import_and_run_sub_or_cmd
+from CIME.core.runner import import_and_run_sub_or_cmd
 from CIME.utils import expect, safe_copy
 
 logger = logging.getLogger(__name__)
