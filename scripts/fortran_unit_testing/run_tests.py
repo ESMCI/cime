@@ -8,7 +8,14 @@ sys.path.append(os.path.join(_CIMEROOT, "scripts", "fortran_unit_testing", "pyth
 
 from standard_script_setup import *
 from CIME.BuildTools.configure import configure, FakeCase
-from CIME.utils import run_cmd_no_fail, stringify_bool, expect, get_src_root, safe_copy
+from CIME.utils import (
+    CIMEError,
+    run_cmd_no_fail,
+    stringify_bool,
+    expect,
+    get_src_root,
+    safe_copy,
+)
 from CIME.XML.machines import Machines
 from CIME.XML.env_mach_specific import EnvMachSpecific
 from CIME.build import CmakeTmpBuildDir
@@ -270,10 +277,13 @@ def make_stage(name, output, make_j, clean=False, verbose=True):
     run_cmd_no_fail(" ".join(make_command), combine_output=True)
 
 
-def find_pfunit(caseroot, cmake_args):
+def find_pfunit(caseroot: str, cmake_args: str) -> str:
     """Find the pfunit installation we'll be using, and print its path
 
-    Aborts if necessary information cannot be found.
+    Aborts if PFUNIT_PATH is not set for this machine and compiler, or if it does not
+    point to an existing directory. Both errors start with "PFUNIT_PATH not found" so
+    that callers (e.g., CIME/tests/test_sys_unittest.py) can distinguish a missing
+    pFUnit installation from other failures.
 
     Args:
     - caseroot:   The dir with the macros
@@ -288,11 +298,16 @@ def find_pfunit(caseroot, cmake_args):
             expect(all_var.count(":=") == 1, "Bad makefile line: {}".format(all_var))
             varname, value = [item.strip() for item in all_var.split(":=")]
             if varname == "PFUNIT_PATH":
+                expect(
+                    os.path.isdir(value),
+                    "PFUNIT_PATH not found: '{}' is not an existing directory".format(
+                        value
+                    ),
+                )
                 logger.info("Using PFUNIT_PATH: {}".format(value))
                 return value
 
-    expect(False, "PFUNIT_PATH not found for this machine and compiler")
-    return None
+    raise CIMEError("PFUNIT_PATH not found for this machine and compiler")
 
 # =================================================
 # Iterate over input suite specs, building the tests.
