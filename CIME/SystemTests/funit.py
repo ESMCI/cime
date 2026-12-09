@@ -1,6 +1,10 @@
 """
 CIME FUNIT test. This class inherits from SystemTestsCommon. It runs
-the fortran unit tests; grid and compset are ignored.
+a component's fortran unit tests; grid and compset are ignored.
+
+This is a base class: components define subclasses that override
+get_test_spec_dir (and optionally get_extra_run_tests_args) to point to
+their own unit tests.
 """
 
 import logging
@@ -31,11 +35,20 @@ class FUNIT(SystemTestsCommon):
 
             post_build(self._case, [logfile], build_complete=True)
 
-    def get_test_spec_dir(self):
+    def get_test_spec_dir(self) -> str:
         """
-        Override this to change what gets tested.
+        Return the directory containing the unit tests to run.
+
+        A component that uses this test must define a subclass that overrides this method
+        (e.g., CESM's FUNITSHARE).
+
+        Raises:
+            NotImplementedError: Always, unless overridden by a subclass.
         """
-        return get_cime_root()
+        raise NotImplementedError(
+            "FUNIT cannot be run directly: a subclass must override get_test_spec_dir "
+            "to give the directory containing its Fortran unit tests"
+        )
 
     def get_extra_run_tests_args(self):
         """
