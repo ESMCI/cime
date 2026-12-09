@@ -124,7 +124,8 @@
 <li><p><a class="reference internal" href="#creating-a-baseline" id="id18">Creating a baseline</a></p></li>
 <li><p><a class="reference internal" href="#comparing-a-baseline" id="id19">Comparing a baseline</a></p></li>
 <li><p><a class="reference internal" href="#managing-baselines" id="id20">Managing baselines</a></p></li>
-<li><p><a class="reference internal" href="#performance-baselines" id="id21">Performance baselines</a></p></li>
+<li><p><a class="reference internal" href="#customizing-the-history-bless" id="id21">Customizing the history bless</a></p></li>
+<li><p><a class="reference internal" href="#performance-baselines" id="id22">Performance baselines</a></p></li>
 </ul>
 </li>
 </ul>
@@ -790,8 +791,67 @@ This is done with the <code class="docutils literal notranslate"><span class="pr
 </pre></div>
 </div>
 </section>
+<section id="customizing-the-history-bless">
+<h3><a class="toc-backref" href="#id21" role="doc-backlink">Customizing the history bless</a><a class="headerlink" href="#customizing-the-history-bless" title="Link to this heading"></a></h3>
+<p>By default <code class="docutils literal notranslate"><span class="pre">bless_test_results</span></code> blesses history files by comparing the case’s history files to the baseline with <code class="docutils literal notranslate"><span class="pre">cprnc</span></code> and, if they differ, regenerating the baseline from the case.</p>
+<p>Some tests keep baselines that are not plain history files, for example ensemble statistics or files produced by a component’s own build system. These tests can customize the bless by overriding <code class="docutils literal notranslate"><span class="pre">bless_baseline_phase</span></code> on their <code class="docutils literal notranslate"><span class="pre">SystemTests</span></code> class. Because the class is discovered through <a class="reference internal" href="ccs/model-configuration/variables/system-tests.html#model-config-system-tests"><span class="std std-ref">SYSTEM_TESTS_DIR</span></a>, a component only needs to ship the test module; no changes to <code class="docutils literal notranslate"><span class="pre">bless_test_results</span></code> are required.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><code class="docutils literal notranslate"><span class="pre">bless_test_results</span></code> opens cases read-only and instantiates the test class to find the hook, so a <code class="docutils literal notranslate"><span class="pre">SystemTests</span></code> class must not call <code class="docutils literal notranslate"><span class="pre">case.set_value</span></code> (or otherwise modify the case) in <code class="docutils literal notranslate"><span class="pre">__init__</span></code>. Defer case changes to <code class="docutils literal notranslate"><span class="pre">build_phase</span></code> or <code class="docutils literal notranslate"><span class="pre">run_phase</span></code>.</p>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">bless_test_results</span></code> passes the hook the baseline root and name from its command line (<code class="docutils literal notranslate"><span class="pre">--baseline-root</span></code> / <code class="docutils literal notranslate"><span class="pre">-b</span></code>); the test’s own baseline directory is <code class="docutils literal notranslate"><span class="pre">&lt;baseline_root&gt;/&lt;baseline_name&gt;/&lt;CASEBASEID&gt;</span></code>. The hook is invoked for every test <code class="docutils literal notranslate"><span class="pre">bless_test_results</span></code> decides to bless, so overrides can modify the baseline unconditionally (use <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code> to preview which tests would be blessed). The hook returns <code class="docutils literal notranslate"><span class="pre">(success,</span> <span class="pre">reason)</span></code> where <code class="docutils literal notranslate"><span class="pre">reason</span></code> is only used when <code class="docutils literal notranslate"><span class="pre">success</span></code> is <code class="docutils literal notranslate"><span class="pre">False</span></code>; a test that cannot be blessed should return <code class="docutils literal notranslate"><span class="pre">False</span></code> with an explanation so the failure is reported to the user.</p>
+<p>The following example copies the ensemble output of a multi-instance test into the baseline.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># $COMP_ROOT_DIR_ATM/cime_config/SystemTests/mytest.py</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">MYTEST</span><span class="p">(</span><span class="n">SystemTestsCommon</span><span class="p">):</span>
+    <span class="n">ENSEMBLE_FILE_PATTERN</span> <span class="o">=</span> <span class="s2">"*.scream_????.h.AVERAGE.*.nc"</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">bless_baseline_phase</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">baseline_root</span><span class="p">,</span> <span class="n">baseline_name</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Copy the ensemble output into the baseline.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        baseline_root: Root directory of the baselines.</span>
+<span class="sd">        baseline_name: Name of the baseline under ``baseline_root``.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Tuple of (success, reason).</span>
+<span class="sd">    """</span>
+    <span class="n">baseline_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+        <span class="n">baseline_root</span><span class="p">,</span> <span class="n">baseline_name</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_case</span><span class="o">.</span><span class="n">get_value</span><span class="p">(</span><span class="s2">"CASEBASEID"</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">run_dir</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_case</span><span class="o">.</span><span class="n">get_value</span><span class="p">(</span><span class="s2">"RUNDIR"</span><span class="p">)</span>
+    <span class="n">hists</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">run_dir</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ENSEMBLE_FILE_PATTERN</span><span class="p">))</span>
+
+    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Copying </span><span class="si">%d</span><span class="s2"> ensemble files to </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">hists</span><span class="p">),</span> <span class="n">baseline_dir</span><span class="p">)</span>
+
+    <span class="k">with</span> <span class="n">SharedArea</span><span class="p">():</span>
+        <span class="k">for</span> <span class="n">hist</span> <span class="ow">in</span> <span class="n">hists</span><span class="p">:</span>
+        <span class="n">safe_copy</span><span class="p">(</span><span class="n">hist</span><span class="p">,</span> <span class="n">baseline_dir</span><span class="p">,</span> <span class="n">preserve_meta</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">None</span>
+</pre></div>
+</div>
+<p>Baselines that can only be produced by running the test, for example HOMME’s, which are built by its own build system, can be blessed by re-running the test with generation on. <code class="docutils literal notranslate"><span class="pre">CIME.test_utils.get_create_test_generate_args</span></code> returns the <code class="docutils literal notranslate"><span class="pre">create_test</span></code> generate flags for the model’s flag mode (<code class="docutils literal notranslate"><span class="pre">-g</span> <span class="pre">&lt;name&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">-g</span> <span class="pre">-b</span> <span class="pre">&lt;name&gt;</span></code>).</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">bless_baseline_phase</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">baseline_root</span><span class="p">,</span> <span class="n">baseline_name</span><span class="p">):</span>
+    <span class="n">stat</span><span class="p">,</span> <span class="n">out</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">run_cmd</span><span class="p">(</span>
+    <span class="s2">"</span><span class="si">{}</span><span class="s2">/create_test </span><span class="si">{}</span><span class="s2"> </span><span class="si">{}</span><span class="s2"> --baseline-root </span><span class="si">{}</span><span class="s2"> -o --wait"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span>
+        <span class="n">get_scripts_root</span><span class="p">(),</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_case</span><span class="o">.</span><span class="n">get_value</span><span class="p">(</span><span class="s2">"CASEBASEID"</span><span class="p">),</span>
+        <span class="n">get_create_test_generate_args</span><span class="p">(</span><span class="n">baseline_name</span><span class="p">),</span>
+        <span class="n">baseline_root</span><span class="p">,</span>
+    <span class="p">),</span>
+    <span class="n">combine_output</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">stat</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">:</span>
+    <span class="k">return</span> <span class="kc">False</span><span class="p">,</span> <span class="s2">"Baseline regen failed: '</span><span class="si">{}</span><span class="s2">'"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">None</span>
+</pre></div>
+</div>
+<p>Because <code class="docutils literal notranslate"><span class="pre">bless_test_results</span></code> skips tests whose <code class="docutils literal notranslate"><span class="pre">RUN</span></code> phase did not pass, a test that both runs and compares in its <code class="docutils literal notranslate"><span class="pre">run_phase</span></code> must report a comparison failure as a <code class="docutils literal notranslate"><span class="pre">BASELINE</span></code> <code class="docutils literal notranslate"><span class="pre">DIFF</span></code> rather than a <code class="docutils literal notranslate"><span class="pre">RUN</span></code> failure. HOMME does this by inspecting the <code class="docutils literal notranslate"><span class="pre">check</span></code> log: when only the cprnc baseline comparison failed, <code class="docutils literal notranslate"><span class="pre">run_phase</span></code> passes and <code class="docutils literal notranslate"><span class="pre">compare_baseline_phase</span></code> returns <code class="docutils literal notranslate"><span class="pre">(False,</span> <span class="pre">&quot;DIFF&quot;,</span> <span class="pre">summary)</span></code>; any run failure, timeout, or reference-solution tolerance failure is still a <code class="docutils literal notranslate"><span class="pre">RUN</span></code> failure.</p>
+</section>
 <section id="performance-baselines">
-<h3><a class="toc-backref" href="#id21" role="doc-backlink">Performance baselines</a><a class="headerlink" href="#performance-baselines" title="Link to this heading"></a></h3>
+<h3><a class="toc-backref" href="#id22" role="doc-backlink">Performance baselines</a><a class="headerlink" href="#performance-baselines" title="Link to this heading"></a></h3>
 <p>By default performance baselines are generated by parsing the coupler log and comparing the throughput in SYPD (Simulated Years Per Day) and the memory usage high water.</p>
 <p>This can be customized by creating a python module under <code class="docutils literal notranslate"><span class="pre">$MODEL/cime_config/customize</span></code>. There are four hooks that can be used to customize the generation and comparison.</p>
 <ul class="simple">
