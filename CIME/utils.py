@@ -9,7 +9,7 @@ import filecmp
 import fnmatch
 import glob
 import gzip
-import importlib
+import importlib  # noqa: F401  # pylint: disable=unused-import
 import io
 import logging
 import os
@@ -29,6 +29,7 @@ from contextlib import contextmanager
 # pylint: disable=unused-import
 from CIME.core.argparse import deprecate_action
 from CIME.core.bootstrap import fixup_sys_path
+from CIME.core.imports import import_and_run_sub_or_cmd  # noqa: F401
 from CIME.core.imports import import_from_file
 from CIME.core.exceptions import expect
 from CIME.core.logging import (
@@ -654,57 +655,6 @@ def file_contains_python_function(filepath, funcname):
                 break
 
     return has_function
-
-
-def import_and_run_sub_or_cmd(
-    cmd,
-    cmdargs,
-    subname,
-    subargs,
-    config_dir,
-    compname,
-    logfile=None,
-    case=None,
-    from_dir=None,
-    timeout=None,
-):
-    sys_path_old = sys.path
-    # ensure we provide `get_src_root()` and `get_tools_path()` to sys.path
-    # allowing imported modules to correctly import `CIME` module or any
-    # tool under `CIME/Tools`.
-    fixup_sys_path(config_dir)
-    try:
-        mod = importlib.import_module(f"{compname}_cime_py")
-        getattr(mod, subname)(*subargs)
-    except (ModuleNotFoundError, AttributeError) as e:
-        # * ModuleNotFoundError if importlib can not find module,
-        # * AttributeError if importlib finds the module but
-        #   {subname} is not defined in the module
-        expect(
-            os.path.isfile(cmd),
-            f"Could not find {subname} file for component {compname}",
-        )
-
-        # TODO shouldn't need to use logger.isEnabledFor for debug logging
-        if isinstance(e, ModuleNotFoundError) and logger.isEnabledFor(logging.DEBUG):
-            logger.info(
-                "WARNING: Could not import module '{}_cime_py'".format(compname)
-            )
-
-        try:
-            run_sub_or_cmd(
-                cmd, cmdargs, subname, subargs, logfile, case, from_dir, timeout
-            )
-        except Exception as e1:
-            raise e1 from None
-    except Exception:
-        if logfile:
-            with open(logfile, "a") as log_fd:
-                log_fd.write(str(sys.exc_info()[1]))
-            expect(False, "{} FAILED, cat {}".format(cmd, logfile))
-        else:
-            raise
-    sys.path = sys_path_old
 
 
 def run_sub_or_cmd(
