@@ -369,6 +369,10 @@ def _run_post_setup_shell_commands(case, caseroot, reset=False):
     lock_file(SHELL_COMMANDS_POST_SETUP, caseroot)
     case.read_xml()
 
+    # The commands may have changed inputs to the namelists, so regenerate them
+    # (and CaseDocs), as case.setup did before running the commands
+    if (test_mode or Config.instance().case_setup_generate_namelist) and not case.get_value("NONLOCAL"):
+        case.create_namelists()
 
 ###############################################################################
 def _case_setup_impl(
