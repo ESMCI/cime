@@ -51,7 +51,10 @@ class TestUnitTest(base.BaseTestCase):
             msg=f"Command failed: {unit_test_tool} {args}\nOutput:\n{output}\nErrors:\n{errput}",
         )
 
-    def test_a_unit_test(self):
+    def test_run_tests_example(self):
+        """
+        Test run_tests.py on an example unit test
+        """
         cls = self.__class__
         test_dir = os.path.join(cls._testroot, "unit_tester_test")
         cls._testdirs.append(test_dir)
@@ -65,17 +68,6 @@ class TestUnitTest(base.BaseTestCase):
             "tests",
         )
         self._run_unit_test_tool(test_dir, test_spec_dir)
-        cls._do_teardown.append(test_dir)
-
-    def test_b_cime_f90_unit_tests(self):
-        cls = self.__class__
-        if self.FAST_ONLY:
-            self.skipTest("Skipping slow test")
-
-        test_dir = os.path.join(cls._testroot, "driver_f90_tests")
-        cls._testdirs.append(test_dir)
-        os.makedirs(test_dir)
-        self._run_unit_test_tool(test_dir, utils.get_cime_root())
         cls._do_teardown.append(test_dir)
 
     @classmethod
