@@ -338,7 +338,7 @@ def _create_macros(
 
 
 ###############################################################################
-def _run_post_setup_shell_commands(case, caseroot, reset=False):
+def _run_post_setup_shell_commands(case, caseroot, reset=False, test_mode=False):
     ###############################################################################
     """Run user_mods shell_commands_post_setup after case.setup completes.
 
@@ -368,6 +368,13 @@ def _run_post_setup_shell_commands(case, caseroot, reset=False):
     run_cmd_no_fail(sc_file, from_dir=caseroot, verbose=True)
     lock_file(SHELL_COMMANDS_POST_SETUP, caseroot)
     case.read_xml()
+
+    # The commands may have changed inputs to the namelists, so regenerate them
+    # (and CaseDocs), as case.setup did before running the commands
+    if (
+        test_mode or Config.instance().case_setup_generate_namelist
+    ) and not case.get_value("NONLOCAL"):
+        case.create_namelists()
 
 
 ###############################################################################
@@ -683,7 +690,7 @@ def _case_setup_impl(
         if not non_local:
             env_module.save_all_env_info("software_environment.txt")
 
-        _run_post_setup_shell_commands(case, caseroot, reset=reset)
+        _run_post_setup_shell_commands(case, caseroot, reset=reset, test_mode=test_mode)
 
         logger.info(
             "You can now run './preview_run' to get more info on how your case will be run"
