@@ -6,6 +6,14 @@ import sys
 from types import ModuleType
 from typing import cast
 
+# Retain exports introduced by the earlier core imports layout.
+# pylint: disable=unused-import
+from CIME.core.bootstrap import fixup_sys_path as fixup_sys_path
+from CIME.core.exceptions import expect as expect
+from CIME.core.runner import import_and_run_sub_or_cmd as import_and_run_sub_or_cmd
+
+# pylint: enable=unused-import
+
 
 def import_from_file(name: str, file_path: str) -> ModuleType:
     """Load a Python source file as a named module.

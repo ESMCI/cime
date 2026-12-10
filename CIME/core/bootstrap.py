@@ -180,7 +180,8 @@ def check_minimum_python_version(
 ) -> None:
     """Check that the running Python meets minimum version requirements.
 
-    Consolidated from CIME/Tools/standard_script_setup.py.
+    The legacy check in ``CIME/Tools/standard_script_setup.py`` is retained
+    because it must run before CIME is importable.
 
     Args:
         major: Required major version.
