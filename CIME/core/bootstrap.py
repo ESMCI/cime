@@ -3,13 +3,10 @@ Centralized sys.path management for CIME.
 
 CIME is not pip-installed; it relies on sys.path manipulation so that
 scripts executed via symlinks (e.g. case.setup, xmlchange) can find
-the CIME package. This module consolidates the various sys.path.insert
-patterns scattered across the codebase into one place.
+the CIME package. This module provides shared path setup for code that can
+already import CIME.
 
-The path bootstrap functions are standalone for Slice 1; existing path setup
-call sites have not yet been migrated.
-
-Typical usage (future, after wiring)::
+Typical usage::
 
     from CIME.core.bootstrap import bootstrap_cime
     bootstrap_cime()                     # auto-detect CIMEROOT
@@ -62,6 +59,29 @@ def find_cimeroot(starting_dir: Optional[str] = None) -> str:
 def _is_cimeroot(path: str) -> bool:
     """Check whether a directory looks like a valid CIMEROOT."""
     return os.path.isdir(os.path.join(path, "CIME"))
+
+
+def fixup_sys_path(*additional_paths: str) -> None:
+    """Insert CIME paths without moving existing entries.
+
+    Resolve CIMEROOT with ``find_cimeroot``, which honors a valid ``CIMEROOT``
+    environment variable. Resolve each path just before inserting it, leaving
+    partial changes to ``sys.path`` if a resolver raises an exception.
+
+    Args:
+        *additional_paths: Paths to insert after the root and Tools paths.
+    """
+    cimeroot = find_cimeroot()
+    if cimeroot not in sys.path or sys.path.index(cimeroot) > 0:
+        sys.path.insert(0, cimeroot)
+
+    tools_path = get_tools_path()
+    if tools_path not in sys.path or sys.path.index(tools_path) > 1:
+        sys.path.insert(1, tools_path)
+
+    for i, path in enumerate(additional_paths):
+        if path not in sys.path or sys.path.index(path) > 2 + i:
+            sys.path.insert(2 + i, path)
 
 
 def bootstrap_cime(
