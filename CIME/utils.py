@@ -28,9 +28,10 @@ from contextlib import contextmanager
 # import from CIME.core; retain these until downstream migration is reviewed.
 # pylint: disable=unused-import
 from CIME.core.argparse import deprecate_action
-from CIME.core.bootstrap import fixup_sys_path
+from CIME.core.bootstrap import fixup_sys_path  # noqa: F401
 from CIME.core.imports import import_and_run_sub_or_cmd  # noqa: F401
-from CIME.core.imports import import_from_file
+from CIME.core.imports import import_from_file  # noqa: F401
+from CIME.core.runner import run_sub_or_cmd  # noqa: F401
 from CIME.core.exceptions import expect
 from CIME.core.logging import (
     IndentFormatter,
@@ -655,84 +656,6 @@ def file_contains_python_function(filepath, funcname):
                 break
 
     return has_function
-
-
-def run_sub_or_cmd(
-    cmd, cmdargs, subname, subargs, logfile=None, case=None, from_dir=None, timeout=None
-):
-    """
-    This code will try to import and run each cmd as a subroutine
-    if that fails it will run it as a program in a seperate shell
-
-    Raises exception on failure.
-    """
-    if file_contains_python_function(cmd, subname):
-        do_run_cmd = False
-    else:
-        do_run_cmd = True
-
-    if not do_run_cmd:
-        # ensure we provide `get_src_root()` and `get_tools_path()` to sys.path
-        # allowing imported modules to correctly import `CIME` module or any
-        # tool under `CIME/Tools`.
-        fixup_sys_path()
-
-        try:
-            mod = import_from_file(subname, cmd)
-            logger.info("   Calling {}".format(cmd))
-            # Careful: logfile code is not thread safe!
-            if logfile:
-                with open(logfile, "w") as log_fd:
-                    with redirect_logger(log_fd, subname):
-                        with redirect_stdout_stderr(log_fd):
-                            getattr(mod, subname)(*subargs)
-            else:
-                getattr(mod, subname)(*subargs)
-
-        except (SyntaxError, AttributeError) as _:
-            pass  # Need to try to run as shell command
-
-        except Exception:
-            if logfile:
-                with open(logfile, "a") as log_fd:
-                    log_fd.write(str(sys.exc_info()[1]))
-
-                expect(False, "{} FAILED, cat {}".format(cmd, logfile))
-            else:
-                raise
-
-        else:
-            return  # Running as python function worked, we're done
-
-    logger.info("   Running {} ".format(cmd))
-    if case is not None:
-        case.flush()
-
-    fullcmd = cmd
-    if isinstance(cmdargs, list):
-        for arg in cmdargs:
-            fullcmd += " " + str(arg)
-    else:
-        fullcmd += " " + cmdargs
-
-    if logfile:
-        fullcmd += " >& {} ".format(logfile)
-
-    stat, output, _ = run_cmd(
-        "{}".format(fullcmd), combine_output=True, from_dir=from_dir, timeout=timeout
-    )
-    if output:  # Will be empty if logfile
-        logger.info(output)
-
-    if stat != 0:
-        if logfile:
-            expect(False, "{} FAILED, cat {}".format(fullcmd, logfile))
-        else:
-            expect(False, "{} FAILED, see above".format(fullcmd))
-
-    # refresh case xml object from file
-    if case is not None:
-        case.read_xml()
 
 
 def run_cmd(
