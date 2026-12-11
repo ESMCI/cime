@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from collections.abc import Sequence
 
 from CIME.core.exceptions import CIMEError
 from CIME.utils import expect
@@ -733,17 +734,32 @@ def _compare_namelists(gold_namelists, comp_namelists, case):
 
 
 ###############################################################################
-def normalized_dict_compare(keyname, data1, data2, case):
+def _is_non_string_sequence(value):
+    ###############################################################################
+    """
+    True for lists, tuples and other sequences; False for str and bytes, which
+    are sequences too but are compared as single values.
+    """
+    return isinstance(value, Sequence) and not isinstance(value, (str, bytes))
+
+
+###############################################################################
+def normalized_dict_compare(keyname, data1, data2, case, enable_ordered_seq_compare):
     ###############################################################################
     r"""
     Recursively compare contents of dicts, normalize values (but not keys)
 
+    keyname: label for data1/data2 in the returned report; the recursion
+    passes each dict key, and top-level callers pass "top-level"
+    enable_ordered_seq_compare: compare sequences element by element (order,
+    length and item types matter) instead of as sets of normalized strings
+
     >>> data1 = {'averaging_type': 'average', 'fields': {'physics_gll': {'field_names': ['T_mid', 'tracers', 'horiz_winds', 'p_int', 'pseudo_density', 'p_mid']}}, 'filename_prefix': 'ERS_Ln9.ne4_ne4.F2000-SCREAMv1-AQP1.mappy_gnu.eamxx-output-preset-2.G.20250922_110259_eeywbj.scream.phys.h', 'output_control': {'frequency': 9, 'frequency_units': 'nsteps', 'skip_t0_output': False}, 'skip_t0_output': False}
     >>> data2 = {'averaging_type': 'average', 'fields': {'physics_gll': {'field_names': ['T_mid', 'p_int', 'tracers', 'horiz_winds', 'pseudo_density', 'p_mid']}}, 'filename_prefix': 'ERS_Ln9.ne4_ne4.F2000-SCREAMv1-AQP1.mappy_gnu.eamxx-output-preset-2.C.20250922_110260_easdfa.scream.phys.h', 'output_control': {'frequency': 9, 'frequency_units': 'nsteps', 'skip_t0_output': False}, 'skip_t0_output': False}
-    >>> normalized_dict_compare("top-level", data1, data2, 'ERS_Ln9.ne4_ne4.F2000-SCREAMv1-AQP1.mappy_gnu.eamxx-output-preset-2')
+    >>> normalized_dict_compare("top-level", data1, data2, 'ERS_Ln9.ne4_ne4.F2000-SCREAMv1-AQP1.mappy_gnu.eamxx-output-preset-2', False)
     ''
     >>> data2 = {'averaging_type': 'average', 'fields': {'physics_gll': {'field_names': ['T_mid', 'p_int', 'tracers', 'horiz_winds', 'pseudo_density', 'p_mid']}}, 'filename_prefix': 'ERS_Ln9.ne4_ne4.F2000-SCREAMv1-AQP1.mappy_gnu.eamxx-output-preset-2.C.20250922_110260_easdfa.scream.phys.h', 'output_control': {'frequency': 8, 'frequency_units': 'nsteps', 'skip_t0_output': False}, 'skip_t0_output': False}
-    >>> normalized_dict_compare("top-level", data1, data2, 'ERS_Ln9.ne4_ne4.F2000-SCREAMv1-AQP1.mappy_gnu.eamxx-output-preset-2')
+    >>> normalized_dict_compare("top-level", data1, data2, 'ERS_Ln9.ne4_ne4.F2000-SCREAMv1-AQP1.mappy_gnu.eamxx-output-preset-2', False)
     'frequency had mismatched values, baseline=9, case=8\n'
     >>>
     """
@@ -762,11 +778,28 @@ def normalized_dict_compare(keyname, data1, data2, case):
         if two_not_one:
             comments += f"{keyname} case has keys not in baseline: {two_not_one}\n"
 
+        # Keys in only one dict are reported above; recurse into the shared ones.
         for key in data1:
             if key in data2:
-                comments += normalized_dict_compare(key, data1[key], data2[key], case)
+                comments += normalized_dict_compare(
+                    key, data1[key], data2[key], case, enable_ordered_seq_compare
+                )
 
-    elif isinstance(data1, list):
+    elif _is_non_string_sequence(data1) and enable_ordered_seq_compare:
+        if len(data1) != len(data2):
+            comments += f"{keyname} had mismatched lengths, baseline={len(data1)}, case={len(data2)}\n"
+        else:
+            # Recurse into each pair of elements, labeled keyname[index] in the report.
+            for index, (item1, item2) in enumerate(zip(data1, data2)):
+                comments += normalized_dict_compare(
+                    f"{keyname}[{index}]",
+                    item1,
+                    item2,
+                    case,
+                    enable_ordered_seq_compare,
+                )
+
+    elif _is_non_string_sequence(data1):
         list1 = set(
             [_normalize_string_value(keyname, str(item), case) for item in data1]
         )
@@ -864,7 +897,40 @@ def _compare_yamls(gold_file, compare_file, case):
         data1 = yaml.load(f1, Loader=loader)
         data2 = yaml.load(f2, Loader=loader)
 
-    return normalized_dict_compare("top-level", data1, data2, case)
+    return normalized_dict_compare(
+        keyname="top-level",
+        data1=data1,
+        data2=data2,
+        case=case,
+        enable_ordered_seq_compare=False,
+    )
+
+
+###############################################################################
+def _compare_tomls(gold_file, compare_file, case):
+    ###############################################################################
+    """
+    Compare contents of two TOML files
+    """
+    # Note tomllib is part of Python 3.11+, and Python 3.10 reached end-of-life in Oct 2026.
+    # Don't remove this tomli backport until CIME requires Python 3.11+.
+    # Imported here so only TOML comparisons need it (see setup.py install_requires).
+    try:
+        import tomllib
+    except ImportError:
+        import tomli as tomllib
+
+    with open(gold_file, "rb") as f1, open(compare_file, "rb") as f2:
+        data1 = tomllib.load(f1)
+        data2 = tomllib.load(f2)
+
+    return normalized_dict_compare(
+        keyname="top-level",
+        data1=data1,
+        data2=data2,
+        case=case,
+        enable_ordered_seq_compare=True,
+    )
 
 
 ###############################################################################
@@ -878,6 +944,8 @@ def compare_namelist_files(gold_file, compare_file, case=None):
 
     if gold_file.endswith(".yaml") or gold_file.endswith(".yml"):
         comments = _compare_yamls(gold_file, compare_file, case)
+    elif gold_file.endswith("_toml"):
+        comments = _compare_tomls(gold_file, compare_file, case)
     else:
         gold_namelists = _parse_namelists(open(gold_file, "r").readlines(), gold_file)
         comp_namelists = _parse_namelists(
