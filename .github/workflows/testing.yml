@@ -130,7 +130,9 @@ jobs:
   # Runs unit testing under different python versions.
   unit-testing:
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'pull_request' && needs.build-pr-image.result == 'success' && ! cancelled() }}
+    # DIAGNOSTIC BRANCH: unit tests disabled to free runners for the
+    # repeated test_user_concurrent_mods runs below.
+    if: ${{ false }}
     needs: build-pr-image
     strategy:
       fail-fast: false
@@ -207,21 +209,15 @@ jobs:
       # allow all jobs to finish
       fail-fast: false
       matrix:
+        # DIAGNOSTIC BRANCH: only CESM/nuopc has shown the
+        # test_user_concurrent_mods failure, so run only that, as several
+        # independent copies (each on a fresh runner) per workflow run.
         model:
-          - name: "e3sm"
-            repo: E3SM-Project/e3sm
-            branch: master
           - name: "cesm"
             repo: ESCOMP/CESM
             branch: cesm3.0-alphabranch
-        driver: ["moab", "nuopc"]
-        exclude:
-          # exclude nuopc driver when running e3sm tests
-          - model: { name: "e3sm" }
-            driver: "nuopc"
-          # exclude moab driver when running cesm tests
-          - model: { name: "cesm" }
-            driver: "moab"
+        driver: ["nuopc"]
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Download image artifact
         uses: actions/download-artifact@v4
@@ -317,8 +313,13 @@ jobs:
           docker cp "${cid}":/inputdata/. ${{ github.workspace }}/storage/inputdata/
           docker rm "${cid}"
       - name: Run tests
+        # DIAGNOSTIC BRANCH: a normal run takes well under this. If the test
+        # hangs (one past failure stalled for 4.5 hours), time out so the
+        # next steps can record what the still-running container is doing.
+        timeout-minutes: 60
         run: |
           docker run --rm \
+            --name cime-test \
             --entrypoint bash \
             --hostname docker \
             --shm-size=1g \
@@ -345,7 +346,16 @@ jobs:
               uv pip install -r test-requirements.txt
               git config --global user.name '${{ github.actor }}'
               git config --global user.email '${{ github.actor }}@users.noreply.github.com'
-              time uv run python -u -m pytest -vvv -ra -s --cov=CIME --cov-branch --cov-report=xml --machine docker --no-teardown --deselect=CIME/tests/test_sys_full_system.py::TestFullSystem::test_full_system CIME/tests/test_sys*
+              # DIAGNOSTIC BRANCH: run only test_user_concurrent_mods, and
+              # record the container's state if it fails.
+              time uv run python -u -m pytest -vvv -ra -s --cov=CIME --cov-branch --cov-report=xml --machine docker --no-teardown CIME/tests/test_sys_user_concurrent_mods.py || {
+                status=\$?
+                echo '=== Container state after failure ==='
+                df -h || true
+                ls -la /dev/shm || true
+                ps auxf || ps aux || true
+                exit \$status
+              }
             "
       - name: Upload coverage reports to Codecov
         if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
@@ -358,11 +368,24 @@ jobs:
       #   if: ${{ failure() && !cancelled() }}
       #   with:
       #     limit-access-to-actor: true
+      - name: Show still-running test processes
+        # DIAGNOSTIC BRANCH: after a timeout the container keeps running;
+        # show which process (e.g., wget or mpiexec) it is stuck in.
+        if: ${{ failure() }}
+        run: |
+          if docker ps --format '{{.Names}}' | grep -qx cime-test; then
+            docker exec cime-test bash -c 'ps auxf || ps aux; df -h; ls -la /dev/shm' || true
+            docker exec cime-test bash -c "find /root/storage/cases -name CaseStatus -path '*TESTRUNUSERXMLCHANGE*' -exec tail -n 50 {} +" || true
+          else
+            echo "Test container is no longer running."
+          fi
       - name: Create testing log archive
         if: ${{ failure() }}
         shell: bash
         run: |
-          tar -czvf ${{ github.workspace }}/testing-logs-${{ github.run_number }}-${{ matrix.model.name }}-${{ matrix.driver }}.tar.gz \
+          # The cases were written by root inside the container, so the
+          # runner user cannot read them without sudo.
+          sudo tar -czvf ${{ github.workspace }}/testing-logs-${{ github.run_number }}-${{ matrix.model.name }}-${{ matrix.driver }}-${{ matrix.attempt }}.tar.gz \
             --ignore-failed-read \
             ${{ github.workspace }}/storage/cases \
             ${{ github.workspace }}/storage/baselines \
@@ -372,6 +395,6 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
-          name: testing-logs-${{ github.run_number }}-${{ matrix.model.name }}-${{ matrix.driver }}
-          path: ${{ github.workspace }}/testing-logs-${{ github.run_number }}-${{ matrix.model.name }}-${{ matrix.driver }}.tar.gz
+          name: testing-logs-${{ github.run_number }}-${{ github.run_attempt }}-${{ matrix.model.name }}-${{ matrix.driver }}-${{ matrix.attempt }}
+          path: ${{ github.workspace }}/testing-logs-${{ github.run_number }}-${{ matrix.model.name }}-${{ matrix.driver }}-${{ matrix.attempt }}.tar.gz
           retention-days: 4
