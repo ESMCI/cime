@@ -39,24 +39,30 @@ The Fortran unit tests use `pFUnit <https://github.com/Goddard-Fortran-Ecosystem
 
 .. _running_unit_tests:
 
-Running CIME's Fortran unit tests
----------------------------------
+Running Fortran unit tests
+--------------------------
 
 These instructions assume that you are using a machine that already has pFUnit installed, along with the necessary support in CIME.
 If that is not the case, see :ref:`adding_machine_support`.
 
-From the top-level CIME directory, you can run all of CIME's Fortran unit tests by running:
+CIME provides the infrastructure for building and running Fortran unit tests, but the unit tests themselves live in the components that use CIME.
+CIME's only Fortran unit tests are the small examples in **$CIMEROOT/scripts/fortran_unit_testing/Examples**.
+
+To run a set of unit tests, use **run_tests.py**, giving it a build directory and the directory containing the top-level **CMakeLists.txt** file for the tests.
+For example, from the top-level CIME directory, you can run the **interpolate_1d** example with:
 
 .. code-block:: shell
 
-   > scripts/fortran_unit_testing/run_tests.py --build-dir MY_BUILD_DIR
+   > scripts/fortran_unit_testing/run_tests.py --build-dir MY_BUILD_DIR --test-spec-dir scripts/fortran_unit_testing/Examples/interpolate_1d/tests
 
 You can replace ``MY_BUILD_DIR`` with a path to the directory where you would like the unit test build files to be placed.
 To ensure a completely clean build, use:
 
 .. code-block:: shell
 
-   > scripts/fortran_unit_testing/run_tests.py --build-dir `mktemp -d ./unit_tests.XXXXXXXX`
+   > scripts/fortran_unit_testing/run_tests.py --build-dir `mktemp -d ./unit_tests.XXXXXXXX` --test-spec-dir scripts/fortran_unit_testing/Examples/interpolate_1d/tests
+
+If you omit ``--test-spec-dir``, **run_tests.py** uses the current directory.
 
 Once you have built the unit tests (whether the build was successful or not), you can reuse the same build directory later to speed up the rebuild.
 There are a number of useful arguments to **run_tests.py**. For full usage information, run:
@@ -77,21 +83,36 @@ This will be followed by a list of tests, with a Pass/Fail message for each, lik
 
 .. code-block:: none
 
-   Test project /Users/sacks/cime/unit_tests.0XHUkfqL/__command_line_test__/__command_line_test__
-         Start  1: avect_wrapper
-    1/17 Test  #1: avect_wrapper ....................   Passed    0.02 sec
-         Start  2: seq_map
-    2/17 Test  #2: seq_map ..........................   Passed    0.01 sec
-         Start  3: glc_elevclass
-    3/17 Test  #3: glc_elevclass ....................   Passed    0.01 sec
+       Start 1: interpolate
+   1/2 Test #1: interpolate ......................   Passed    0.61 sec
+       Start 2: pFunit_interpolate
+   2/2 Test #2: pFunit_interpolate ...............   Passed    0.64 sec
 
 You will also see a final message like this:
 
 .. code-block:: none
 
-   100% tests passed, 0 tests failed out of 17
+   100% tests passed, 0 tests failed out of 2
 
-These unit tests are run automatically as part of **pytest** on machines that have a serial build of pFUnit available for the default compiler.
+Running a component's unit tests
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To run a component's unit tests, point ``--test-spec-dir`` at the directory containing the component's top-level unit test **CMakeLists.txt** file.
+Some components need additional CMake arguments, given with ``--cmake-args``.
+For example, the `CESM share code <https://github.com/ESCOMP/CESM_share>`_ unit tests are run from the share code's top-level directory with:
+
+.. code-block:: shell
+
+   > ../cime/scripts/fortran_unit_testing/run_tests.py --build-dir ./unit_tests.temp --cmake-args " -DUNITTESTS=ON -DUSE_CIME_MACROS=ON"
+
+See each component's documentation for the details of running its unit tests.
+
+A component can also run its unit tests as part of a test suite by defining a subclass of the ``FUNIT`` system test that overrides ``get_test_spec_dir`` (and, if needed, ``get_extra_run_tests_args``).
+For example, CESM defines ``FUNITSHARE`` to run the share code's unit tests.
+The ``FUNIT`` test itself cannot be run directly.
+
+CIME's pytest system tests include a test that runs the **interpolate_1d** example with **run_tests.py**, as a check of the unit testing infrastructure.
+This test runs on machines that have a serial build of pFUnit available for the default compiler; on other machines it is skipped.
 
 .. _adding_machine_support:
 
@@ -109,7 +130,7 @@ Building pFUnit
 ~~~~~~~~~~~~~~~
 
 Follow the instructions below to build pFUnit using the default compiler on your machine.
-That is the default for **run_tests.py** and is required for pytest to run the unit tests on your machine.
+That is the default for **run_tests.py**, and is required for CIME's pytest system tests to exercise the unit testing infrastructure on your machine.
 For the CMake step, we typically build with ``-DSKIP_MPI=YES``, ``-DSKIP_OPENMP=YES`` and ``-DCMAKE_INSTALL_PREFIX`` set to the directory where you want pFUnit to be installed.
 (At this time, no unit tests require parallel support, so we build without MPI support to keep things simple.)
 Optionally, you can also provide pFUnit builds with other supported compilers on your machine.
@@ -384,7 +405,7 @@ You might need to move some variables from subroutine-local to the class. This i
 because the tearDown method can access class instance variables, but not subroutine-local
 variables.
 
-CIME makes extensive use of global variables that may be used directly or
+CESM components make extensive use of global variables that may be used directly or
 indirectly by a routine you are testing. If your test has allocated or modified
 any global variables, it is important to reset them to their initial state in the
 teardown portion of the test.
@@ -392,18 +413,20 @@ teardown portion of the test.
 Finding more documentation and examples
 ---------------------------------------
 
-More detailed examples in CIME
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Examples of unit tests
+~~~~~~~~~~~~~~~~~~~~~~
 
-There are many examples of unit tests in CIME, some simple and some quite complex.
-You can find them by looking for files with the ".pf" extension:
+CIME includes two simple examples in **$CIMEROOT/scripts/fortran_unit_testing/Examples**: **circle_area** and **interpolate_1d**.
+
+Components that use CIME have many more examples, some simple and some quite complex; for example, the `CESM share code <https://github.com/ESCOMP/CESM_share>`_ unit tests are in its **test/unit** directory.
+You can find a component's unit tests by looking for files with the ".pf" extension:
 
 .. code-block:: shell
 
-   > find . --name '*.pf'
+   > find . -name '*.pf'
 
 You can also see examples of the unit test build scripts by viewing the
-**CMakeLists.txt** files throughout the source tree.
+**CMakeLists.txt** files in the same directories.
 
 Other pFUnit documentation sources
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
