@@ -83,9 +83,19 @@ using that module must update its imports to ``CIME.core.bootstrap``::
     # After
     from CIME.core.bootstrap import bootstrap_cime
 
-The bootstrap functions have not yet replaced the existing script path setup.
-Importing ``CIME.core.bootstrap`` requires CIME to be importable; it is not a
-drop-in replacement for the existing standalone script setup.
+``CIME.utils.fixup_sys_path`` remains available as an alias of
+``CIME.core.bootstrap.fixup_sys_path``. It now honors a valid ``CIMEROOT``
+environment variable when selecting the root and Tools paths; previously it
+always used the checkout containing ``CIME.utils``. If ``CIMEROOT`` is unset
+or does not contain a ``CIME`` directory, it falls back to the checkout
+containing the bootstrap module. The function does not modify ``CIMEROOT``.
+Code that patches the legacy path resolvers for this function must instead
+patch the names looked up in ``CIME.core.bootstrap``.
+
+Standalone entrypoints retain their initial ``sys.path`` insertions because
+``CIME.core.bootstrap`` cannot be imported until CIME is already discoverable.
+The bootstrap module is not a drop-in replacement for the existing standalone
+script setup.
 
 For a standalone script, one option is to require ``CIMEROOT`` to point to a
 CIME checkout and add it to ``sys.path`` before importing the bootstrap module::
