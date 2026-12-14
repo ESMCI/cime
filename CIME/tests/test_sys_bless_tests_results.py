@@ -93,7 +93,7 @@ class TestBlessTestResults(base.BaseTestCase):
             )
             # Bless
             utils.run_cmd_no_fail(
-                "{}/bless_test_results --test-root {} --hist-only --force -t {}".format(
+                "{}/bless_test_results --test-root {} --hist-only -t {}".format(
                     self.TOOLS_DIR, self._testroot, test_id
                 )
             )
@@ -207,7 +207,7 @@ class TestBlessTestResults(base.BaseTestCase):
         # Bless
         new_test_id = "%s-%s" % (self._baseline_name, utils.get_timestamp())
         utils.run_cmd_no_fail(
-            "{}/bless_test_results --test-root {} -n --force -t {} --new-test-root={} --new-test-id={}".format(
+            "{}/bless_test_results --test-root {} -n -t {} --new-test-root={} --new-test-id={}".format(
                 self.TOOLS_DIR, self._testroot, test_id, self._testroot, new_test_id
             )
         )

@@ -1024,9 +1024,12 @@ class TestScheduler(object):
                 case.set_value("GMAKE_J", self._proc_pool)
                 self._model_build_cost = self._proc_pool
             elif self._batched_build:
-                # May as well use whole node for batched builds
-                max_tasks = self._machobj.get_value("MAX_TASKS_PER_NODE")
-                case.set_value("GMAKE_J", max_tasks)
+                # Batched builds may use shared nodes; honor the machine's
+                # BATCH_GMAKE_J if set, otherwise may as well use the whole node
+                batch_gmake_j = self._machobj.get_value("BATCH_GMAKE_J")
+                if batch_gmake_j is None:
+                    batch_gmake_j = self._machobj.get_value("MAX_TASKS_PER_NODE")
+                case.set_value("GMAKE_J", batch_gmake_j)
 
         return True, ""
 

@@ -68,17 +68,144 @@ As an example, on a MAC with 2 cores that has mpich with gnu fortran you would i
    > mpif90 fhello_world_mpi.F90 -o hello_world
    > mpirun -np 2 ./hello_world
 
-Linux and Mac Support
+Linux and Mac support
 ---------------------------
 
 Your model distribution may include generic machine definitions in the model's ``config_machines.xml`` file.
 The location of this file is model-dependent and is set by the ``MACHINES_SPEC_FILE`` entry in the model's ``config_files.xml`` (see :ref:`MACHINES_SPEC_FILE <model_config_machines>`); refer to your model repository for the exact path.
 Please see the instructions in the file to create the directory structure and use these generic machine definitions.
 
-Additionally, the CESM repository automatically supports macOS (**Darwin**) out of the box for both Apple Silicon (M1/M2/M3/M4) and Intel Macs using Homebrew or MacPorts:
+.. _macos-generic-machine:
 
-- **OS-Level Macro Resolution:** When running on macOS (``OS=Darwin``), CIME automatically detects your package manager prefix (``/opt/homebrew`` or ``/usr/local``), sets up GCC/gfortran compiler flags (``gnu_Darwin.cmake``), and applies necessary bounds-checking workarounds (``Depends.Darwin.gnu``).
-- **Zero-Config Case Setup:** Mac users can run ``create_newcase`` or ``create_test`` without passing ``--machine homebrew`` or maintaining custom XML files in ``~/.cime/config_machines.xml``.
+The generic macos machine
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. note::
+
+   This section is specific to CESM. Consult your model's documentation for the equivalent procedure.
+
+CESM provides a generic machine named ``macos`` for Macs using the GNU compilers, with libraries (MPI, NetCDF, etc.) installed from a package manager such as Homebrew, MacPorts or Spack.
+Its definition is in **$SRCROOT/ccs_config/machines/macos/config_machines.xml**; the ``<DESC>`` block in that file is the authoritative reference for the settings described here.
+
+.. note:: This machine was previously named ``homebrew``. If you have existing scripts or settings that use ``--machine homebrew``, change them to use ``macos``.
+
+The ``macos`` machine is **not** detected automatically from your machine's hostname.
+Select it in one of these ways:
+
+- Add ``--machine macos`` to each **create_newcase** or **create_test** command.
+- Set the ``CIME_MACHINE`` environment variable, e.g., ``export CIME_MACHINE=macos``.
+- Set ``MACHINE=macos`` in the **[main]** section of **$HOME/.cime/config** (see :ref:`ccs_user_config`).
+
+Without any further configuration, the ``macos`` machine:
+
+- Uses ``openmpi`` as the default MPI library if ``ompi_info`` is in your ``PATH``, and ``mpich`` otherwise.
+  Use the ``--mpilib`` argument of **create_newcase** or **create_test** to choose a different MPI library.
+- Sets ``MAX_TASKS_PER_NODE`` and ``MAX_MPITASKS_PER_NODE`` to the number of performance cores on your machine.
+- Sets ``CIME_OUTPUT_ROOT``, ``DIN_LOC_ROOT`` and ``BASELINE_ROOT`` to the **scratch**, **cesm-inputdata** and **cesm-baselines** subdirectories of **$HOME/projects**, respectively.
+- Finds NetCDF using ``nc-config --prefix`` (for NetCDF-C) and ``nf-config --prefix`` (for NetCDF-Fortran).
+- Builds PIO as part of the model build.
+- Uses no batch system.
+
+Customizing the macos machine with environment variables
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+You customize the ``macos`` machine for your system by setting environment variables in your shell, e.g., in **~/.bashrc**.
+You do not need to edit any XML files.
+
+At a minimum, you must set ``ESMFMKFILE`` (or its compiler- and MPI-specific form, described below) to build CESM.
+The other variables are needed only in certain situations.
+
+The following variables override the machine's default settings:
+
+.. list-table::
+  :widths: 30 70
+  :header-rows: 1
+
+  * - Variable
+    - Description
+  * - ``CIME_MACOS_ROOTDIR``
+    - Parent directory of the **scratch** (``CIME_OUTPUT_ROOT``), **cesm-inputdata** (``DIN_LOC_ROOT``) and **cesm-baselines** (``BASELINE_ROOT``) directories.
+      Default: **$HOME/projects**.
+  * - ``CIME_MACOS_NUM_CORES``
+    - Number of cores available for running (``MAX_TASKS_PER_NODE`` and ``MAX_MPITASKS_PER_NODE``).
+      Default: the number of performance cores.
+  * - ``CIME_MACOS_CPRNC``
+    - Path to a pre-built **cprnc** executable.
+      Default: **cprnc** is built when a test needs it.
+
+The following variables are set in the case's environment:
+
+.. list-table::
+  :widths: 30 70
+  :header-rows: 1
+
+  * - Variable
+    - Description
+  * - ``ESMFMKFILE``
+    - Path to the **esmf.mk** file of an ESMF library built with the case's compiler and MPI library.
+      Required to build CESM.
+  * - ``NETCDF_C_PATH``, ``NETCDF_FORTRAN_PATH``
+    - NetCDF-C and NetCDF-Fortran install directories (which may be the same).
+      Default: the output of ``nc-config --prefix`` and ``nf-config --prefix``, respectively.
+      (``NETCDF_PATH`` is ignored by this machine.)
+  * - ``PIO``, ``PIO_VERSION_MAJOR``, ``PIO_TYPENAME_VALID_VALUES``
+    - Install directory of a pre-built PIO library, its major version (e.g., ``2``) and the I/O types it supports (e.g., ``netcdf`` or ``netcdf,netcdf4c``).
+      Set all of these or none of them.
+      Default: PIO is built as part of the model build.
+  * - ``PFUNIT_PATH``
+    - pFUnit install directory.
+      Required for :ref:`Fortran unit tests <unit-testing>`.
+  * - ``MPISERIAL``
+    - Path to a pre-built mpi-serial library.
+      Required by some unit test builds.
+
+Each variable ``FOO`` in the second table can be set in either of two ways:
+
+1. ``CIME_MACOS_<COMPILER>_<MPILIB>_FOO``, where ``<COMPILER>`` and ``<MPILIB>`` are the case's compiler and MPI library, converted to uppercase with hyphens removed (e.g., ``CIME_MACOS_GNU_OPENMPI_ESMFMKFILE`` or ``CIME_MACOS_GNU_MPISERIAL_PIO``).
+   Use this form if you have builds for multiple compiler/MPI combinations: each case automatically uses the build that matches its compiler and MPI library.
+2. ``FOO`` itself.
+   Use this form if you have a single set of builds, or if ``FOO`` is set by a module that you load yourself.
+
+If both forms are set, the first takes precedence. If neither is set, ``FOO`` is left unset.
+
+.. note::
+
+   CIME reads these environment variables each time it loads a case's environment (e.g., in **case.setup**, **case.build** and **case.submit**), not just when the case is created.
+   Keep them consistent for the life of a case.
+   If you rely on **nc-config** and **nf-config** to find NetCDF, the same applies to your ``PATH``.
+
+Using a pre-built PIO library is optional, but recommended.
+If you use one, build ESMF against it (by setting ``ESMF_PIO=external``, ``ESMF_PIO_INCLUDE`` and ``ESMF_PIO_LIBPATH`` when building ESMF) so that CESM and ESMF use the same PIO library.
+
+For :ref:`Fortran unit tests <unit-testing>`, we recommend a second ESMF library built with ``ESMF_COMM=mpiuni``.
+If you instead reuse an MPI-based ESMF library, set ``HWLOC_COMPONENTS=-opencl`` in your environment.
+
+The following example supports ``openmpi`` for model runs and ``mpi-serial`` for unit tests.
+It uses pre-built PIO libraries and finds NetCDF with **nc-config** and **nf-config**.
+Note that each MPI library needs its own ESMF and PIO builds.
+Replace the paths with the locations of your own builds:
+
+.. code-block:: bash
+
+   export CIME_MODEL=cesm
+   export CIME_MACHINE=macos
+   export CIME_MACOS_CPRNC=$HOME/cprnc/cprnc
+
+   # Settings for cases using the gnu compiler and openmpi
+   export CIME_MACOS_GNU_OPENMPI_ESMFMKFILE=$HOME/esmf_openmpi/lib/libg/Darwin.gfortranclang.64.openmpi.default/esmf.mk
+   export CIME_MACOS_GNU_OPENMPI_PIO=$HOME/pio_openmpi
+   export CIME_MACOS_GNU_OPENMPI_PIO_VERSION_MAJOR=2
+   export CIME_MACOS_GNU_OPENMPI_PIO_TYPENAME_VALID_VALUES=netcdf
+
+   # Settings for cases (e.g., unit tests) using the gnu compiler and mpi-serial
+   export CIME_MACOS_GNU_MPISERIAL_ESMFMKFILE=$HOME/esmf_mpiuni/lib/libg/Darwin.gfortranclang.64.mpiuni.default/esmf.mk
+   export CIME_MACOS_GNU_MPISERIAL_PIO=$HOME/pio_mpiserial
+   export CIME_MACOS_GNU_MPISERIAL_PIO_VERSION_MAJOR=2
+   export CIME_MACOS_GNU_MPISERIAL_PIO_TYPENAME_VALID_VALUES=netcdf
+   export CIME_MACOS_GNU_MPISERIAL_PFUNIT_PATH=$HOME/pfunit/install
+   export CIME_MACOS_GNU_MPISERIAL_MPISERIAL=$HOME/mpi-serial
+
+If you need to change settings that these environment variables do not cover, copy the ``macos`` machine definition into **$HOME/.cime** and modify it, as described in `Steps for porting`_.
 
 .. _config-machines-schema-versions:
 

@@ -141,6 +141,9 @@ class MVK(SystemTestsCommon):
         ):
             self._config.components.extend([self._config.component])
 
+    def run_phase(self):
+        # Decided per submission so only the final run of a multi-submit test
+        # compares. Kept out of __init__ so read-only cases can load the test.
         if (
             self._case.get_value("RESUBMIT") == 0
             and self._case.get_value("GENERATE_BASELINE") is False
@@ -148,6 +151,8 @@ class MVK(SystemTestsCommon):
             self._case.set_value("COMPARE_BASELINE", True)
         else:
             self._case.set_value("COMPARE_BASELINE", False)
+
+        super().run_phase()
 
     def build_phase(self, sharedlib_only=False, model_only=False):
         # Only want this to happen once. It will impact the sharedlib build

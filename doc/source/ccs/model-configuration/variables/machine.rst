@@ -146,6 +146,7 @@ CCSM_CPRNC                  Location of the cprnc tool.
 PERL5LIB                    Perl library path.
 GMAKE                       GNU-compatible make tool.
 GMAKE_J                     Number of threads for gmake.
+BATCH_GMAKE_J               Optional, number of threads for gmake when create_test runs batched builds. Defaults to MAX_TASKS_PER_NODE.
 BATCHED_BUILD               Optional, builds can be done through batch submissions
 CMAKE_BACKEND               Optional, tells CMake which backend to use
 TESTS                       List of tests to run on the machine.
@@ -362,6 +363,8 @@ Version 3.0
                     <!-- Occurrences min: 0 max: 1-->
                     <GMAKE_J></GMAKE_J>
                     <!-- Occurrences min: 0 max: 1-->
+                    <BATCH_GMAKE_J></BATCH_GMAKE_J>
+                    <!-- Occurrences min: 0 max: 1-->
                     <BATCHED_BUILD></BATCHED_BUILD>
                     <!-- Occurrences min: 0 max: 1-->
                     <CMAKE_BACKEND></CMAKE_BACKEND>
@@ -537,6 +540,8 @@ Version 2.0
                     <GMAKE></GMAKE>
                     <!-- Occurrences min: 0 max: 1-->
                     <GMAKE_J></GMAKE_J>
+                    <!-- Occurrences min: 0 max: 1-->
+                    <BATCH_GMAKE_J></BATCH_GMAKE_J>
                     <!-- Occurrences min: 0 max: 1-->
                     <BATCHED_BUILD></BATCHED_BUILD>
                     <!-- Occurrences min: 0 max: 1-->
