@@ -146,6 +146,12 @@ Development process
 6. Push your changes to your fork
 7. Open a pull request
 
+Python API migration
+--------------------
+
+See the :doc:`Python API migration guide <api-migration>` for changes to
+imports, compatibility, and behavior when updating CIME in a model repository.
+
 Running Python tests
 --------------------
 

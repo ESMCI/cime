@@ -51,6 +51,7 @@ _RUNNER = textwrap.dedent(
 
     namespace = {{}}
     exec({statement!r}, namespace)
+    from CIME import utils
 
     namespace.pop("__builtins__", None)
     print(json.dumps({{
@@ -59,8 +60,7 @@ _RUNNER = textwrap.dedent(
         "unbuffered_env": os.environ.get("PYTHONUNBUFFERED"),
         "sys_path": sys.path,
         "values": {{k: str(v) for k, v in namespace.items() if isinstance(v, str)}},
-        "same_expect": namespace.get("expect") is not None
-        and namespace["expect"].__module__ == "CIME.utils",
+        "same_expect": namespace.get("expect") is utils.expect,
     }}))
     """
 )

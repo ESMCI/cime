@@ -1,11 +1,13 @@
-"""Unit tests for CIME.core.config.bootstrap."""
+"""Unit tests for CIME.core.bootstrap."""
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
-from CIME.core.config.bootstrap import (
+from CIME.core import bootstrap
+from CIME.core.bootstrap import (
     _prepend_sys_path,
     _is_cimeroot,
     bootstrap_cime,
@@ -32,10 +34,14 @@ class TestFindCimeroot:
         root = find_cimeroot()
         assert root == str(tmp_path.resolve())
 
-    def test_walks_up_from_file(self):
-        """The default detection should find the real CIMEROOT from this repo."""
+    def test_walks_up_from_file_without_env(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("CIMEROOT", raising=False)
+
         root = find_cimeroot()
-        assert os.path.isdir(os.path.join(root, "CIME"))
+
+        assert root == str(Path(bootstrap.__file__).resolve().parents[2])
 
 
 class TestIsCimeroot:

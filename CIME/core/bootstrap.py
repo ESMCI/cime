@@ -6,12 +6,12 @@ scripts executed via symlinks (e.g. case.setup, xmlchange) can find
 the CIME package. This module consolidates the various sys.path.insert
 patterns scattered across the codebase into one place.
 
-**This module is standalone for Slice 1** — existing call-sites are NOT
-modified yet. Migration will happen incrementally in later slices.
+The path bootstrap functions are standalone for Slice 1; existing path setup
+call sites have not yet been migrated.
 
 Typical usage (future, after wiring)::
 
-    from CIME.core.config.bootstrap import bootstrap_cime
+    from CIME.core.bootstrap import bootstrap_cime
     bootstrap_cime()                     # auto-detect CIMEROOT
     bootstrap_cime(cimeroot="/explicit") # explicit root
 """
@@ -46,9 +46,9 @@ def find_cimeroot(starting_dir: Optional[str] = None) -> str:
     if env_root and _is_cimeroot(env_root):
         return os.path.abspath(env_root)
 
-    # Walk up from this file: CIME/core/config/bootstrap.py -> CIME/core/config -> CIME/core -> CIME -> root
+    # Walk up from CIME/core/bootstrap.py to the CIME root.
     candidate = os.path.abspath(
-        os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..")
+        os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..")
     )
     if _is_cimeroot(candidate):
         return candidate

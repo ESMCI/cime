@@ -11,7 +11,7 @@ repos:
       - id: trailing-whitespace
         exclude: doc/
       - id: debug-statements
-        exclude: doc/|CIME/utils.py
+        exclude: doc/|CIME/utils.py|^CIME/core/exceptions\.py$
   - repo: https://github.com/psf/black
     rev: 22.3.0
     hooks:
