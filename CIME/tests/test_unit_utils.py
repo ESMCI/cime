@@ -259,8 +259,10 @@ class TestUtils(unittest.TestCase):
         self.assertTrue(e.exception.__context__ is None)
 
     @mock.patch("os.path.isfile")
-    @mock.patch("CIME.utils.run_sub_or_cmd")
-    def test_import_and_run_sub_or_cmd_run(self, func, isfile):
+    @mock.patch("CIME.core.runner.run_sub_or_cmd")
+    def test_import_and_run_sub_or_cmd_run(
+        self, func: mock.MagicMock, isfile: mock.MagicMock
+    ) -> None:
         isfile.return_value = True
 
         func.side_effect = Exception(
