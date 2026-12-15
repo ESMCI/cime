@@ -8,8 +8,9 @@ from __future__ import print_function
 import os
 import sys
 from collections import defaultdict
+from typing import Optional
 
-from CIME.expected_fails import EXPECTED_FAILURE_COMMENT
+from CIME.expected_fails import EXPECTED_FAILURE_COMMENT, ExpectedFails
 from CIME.test_status import (
     SHAREDLIB_BUILD_PHASE,
     TEST_FAIL_STATUS,
@@ -137,7 +138,13 @@ def _get_xfails(expected_fails_filepath):
     return xfails
 
 
-def _overall_output(ts, format_str, check_throughput, check_memory, xfails=None):
+def _overall_output(
+    ts: TestStatus,
+    format_str: str,
+    check_throughput: bool,
+    check_memory: bool,
+    xfails: Optional[ExpectedFails] = None,
+) -> str:
     """Returns a string giving the overall test status
 
     Args:
@@ -162,7 +169,7 @@ def _overall_output(ts, format_str, check_throughput, check_memory, xfails=None)
     return format_str.format(status=status, test_name=test_name)
 
 
-def _all_fails_expected(ts, xfails):
+def _all_fails_expected(ts: TestStatus, xfails: ExpectedFails) -> bool:
     """Returns True if ts has at least one FAILed phase, and every FAILed
     phase is listed in xfails (an ExpectedFails object) with a FAIL status.
 

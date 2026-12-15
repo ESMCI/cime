@@ -6,6 +6,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from typing import Iterable
 
 from CIME import test_status
 from CIME.cs_status import cs_status
@@ -68,7 +69,7 @@ class TestCsStatus(CustomAssertionsTestStatus):
         with test_status.TestStatus(test_dir=test_dir_path, test_name=test_name) as ts:
             ts.set_status(phase, status)
 
-    def write_expected_fails_file(self, test_name, phases):
+    def write_expected_fails_file(self, test_name: str, phases: Iterable[str]) -> str:
         """Writes an expected fails file listing a FAIL for each of the given
         phases of test_name; returns the path to the file"""
         phase_xml = "".join(
@@ -328,7 +329,7 @@ class TestCsStatus(CustomAssertionsTestStatus):
             r"{} \(Overall: FAIL\)".format(re.escape(test_name2)),
         )
 
-    def test_expected_fails_overall_with_unexpected_fail(self):
+    def test_expected_fails_overall_with_unexpected_fail(self) -> None:
         """If a test has an expected failure plus an unexpected failure, the
         overall status should remain FAIL"""
         test_name = "my.test.name"
@@ -358,7 +359,7 @@ class TestCsStatus(CustomAssertionsTestStatus):
         )
         self.assertNotRegex(self._output.getvalue(), r"Overall: EXPECTED FAILURE")
 
-    def test_expected_fails_overall_summary(self):
+    def test_expected_fails_overall_summary(self) -> None:
         """With the summary flag, a test whose only failures are expected
         should be reported as EXPECTED FAILURE"""
         test_name = "my.test.name"
@@ -376,6 +377,67 @@ class TestCsStatus(CustomAssertionsTestStatus):
             self._output.getvalue(),
             r"EXPECTED FAILURE {}".format(re.escape(test_name)),
         )
+
+    def test_expected_fails_overall_pass_unchanged(self) -> None:
+        """If an expected failure is in a phase that does not affect the
+        overall status (TPUTCOMP with throughput checking disabled), the
+        overall status should remain PASS"""
+        test_name = "my.test.name"
+        test_dir_path = self.create_test_dir(test_name + ".testid")
+        self.create_test_status_core_passes(test_dir_path, test_name)
+        self.set_phase_to_status(
+            test_dir_path,
+            test_name,
+            phase=test_status.THROUGHPUT_PHASE,
+            status=test_status.TEST_FAIL_STATUS,
+        )
+        xfail_path = self.write_expected_fails_file(
+            test_name, [test_status.THROUGHPUT_PHASE]
+        )
+        cs_status(
+            [os.path.join(test_dir_path, "TestStatus")],
+            check_throughput=False,
+            expected_fails_filepath=xfail_path,
+            out=self._output,
+        )
+        self.assertRegex(
+            self._output.getvalue(),
+            r"{} \(Overall: PASS\)".format(re.escape(test_name)),
+        )
+        self.assertNotRegex(self._output.getvalue(), r"Overall: EXPECTED FAILURE")
+
+    def test_expected_fails_overall_pend_unchanged(self) -> None:
+        """If a test has an expected failure but is still pending (an
+        expected NLCOMP failure while RUN is pending), the overall status
+        should remain PEND"""
+        test_name = "my.test.name"
+        test_dir_path = self.create_test_dir(test_name + ".testid")
+        self.create_test_status_core_passes(test_dir_path, test_name)
+        self.set_phase_to_status(
+            test_dir_path,
+            test_name,
+            phase=test_status.RUN_PHASE,
+            status=test_status.TEST_PEND_STATUS,
+        )
+        self.set_phase_to_status(
+            test_dir_path,
+            test_name,
+            phase=test_status.NAMELIST_PHASE,
+            status=test_status.TEST_FAIL_STATUS,
+        )
+        xfail_path = self.write_expected_fails_file(
+            test_name, [test_status.NAMELIST_PHASE]
+        )
+        cs_status(
+            [os.path.join(test_dir_path, "TestStatus")],
+            expected_fails_filepath=xfail_path,
+            out=self._output,
+        )
+        self.assertRegex(
+            self._output.getvalue(),
+            r"{} \(Overall: PEND\)".format(re.escape(test_name)),
+        )
+        self.assertNotRegex(self._output.getvalue(), r"Overall: EXPECTED FAILURE")
 
 
 if __name__ == "__main__":
