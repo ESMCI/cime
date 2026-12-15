@@ -919,10 +919,12 @@ def _compare_tomls(gold_file, compare_file, case):
         import tomllib
     except ImportError:
         try:
-           import tomli as tomllib
+            import tomli as tomllib
         except ImportError:
             # Fall back to just returning a blank string
-            print( "Contents of TOML files will not be compared because neither tomllib nor tomli is available. Please install tomli or upgrade to Python 3.11+ for TOML support." )
+            print(
+                "Contents of TOML files will not be compared because neither tomllib nor tomli is available. Please install tomli or upgrade to Python 3.11+ for TOML support."
+            )
             return ""
 
     with open(gold_file, "rb") as f1, open(compare_file, "rb") as f2:
