@@ -168,7 +168,7 @@ def _parse_namelists(namelist_lines, filename):
     >>> _parse_namelists('blah', 'foo') # doctest: +IGNORE_EXCEPTION_DETAIL
     Traceback (most recent call last):
         ...
-    CIMEError: ERROR: File 'foo' does not appear to be a namelist file, skipping
+    CIMEError: ERROR: File 'foo' does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML), skipping
 
     >>> teststr = '''&nml
     ... val = 'one', 'two',
@@ -278,7 +278,7 @@ def _parse_namelists(namelist_lines, filename):
             if namelist_re.match(line) is None:
                 expect(
                     rv != {},
-                    "File '{}' does not appear to be a namelist file, skipping".format(
+                    "File '{}' does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML), skipping".format(
                         filename
                     ),
                 )
@@ -982,7 +982,7 @@ def is_namelist_file(file_path):
         compare_namelist_files(file_path, file_path)
     except CIMEError as e:
         assert (
-            "does not appear to be a recognized format for 'namelist files' (Fortran namelist, YAML, or TOML)"
+            "does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML)"
             in str(e)
         ), str(e)
         return False
