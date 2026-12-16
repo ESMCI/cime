@@ -925,7 +925,10 @@ def _compare_tomls(gold_file, compare_file, case):
             logger.error(
                 "Contents of TOML files can NOT be compared because neither tomllib nor tomli is available. Please install tomli or upgrade to Python 3.11+ for TOML support."
             )
-            expect( False, "Neither tomllib nor tomli is available for TOML support, so the files cannot be compared. Aborting" )
+            expect(
+                False,
+                "Neither tomllib nor tomli is available for TOML support, so the files cannot be compared. Aborting",
+            )
             return ""
 
     with open(gold_file, "rb") as f1, open(compare_file, "rb") as f2:
@@ -978,6 +981,9 @@ def is_namelist_file(file_path):
         #       It raises an error if it isn't a recognized format
         compare_namelist_files(file_path, file_path)
     except CIMEError as e:
-        assert "does not appear to be a recognized format for 'namelist files' (Fortran namelist, YAML, or TOML)" in str(e), str(e)
+        assert (
+            "does not appear to be a recognized format for 'namelist files' (Fortran namelist, YAML, or TOML)"
+            in str(e)
+        ), str(e)
         return False
     return True
