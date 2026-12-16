@@ -423,7 +423,9 @@ def bless_test_results(
 
         if not nl_bless and not hist_bless and not tput_bless and not mem_bless:
             # Only very minimal output is needed for no-op cases
-            logger.info(f"NOTHING to bless for test: {test_name}, most recent result: {overall_result}")
+            logger.info(
+                f"NOTHING to bless for test: {test_name}, most recent result: {overall_result}"
+            )
 
         else:
             # Report that we have discovered a blessable case

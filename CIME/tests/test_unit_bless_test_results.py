@@ -1100,9 +1100,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
 
         broken_blesses = []
 
-        needed = is_namelist_bless_needed(
-            "SMS.f19_g16.A", ts, broken_blesses, True
-        )
+        needed = is_namelist_bless_needed("SMS.f19_g16.A", ts, broken_blesses, True)
 
         assert not needed
         assert broken_blesses == [("SMS.f19_g16.A", "setup phase did not pass (SKIP)")]
