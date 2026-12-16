@@ -172,7 +172,7 @@ def _parse_namelists(namelist_lines, filename):
     >>> _parse_namelists('blah', 'foo') # doctest: +IGNORE_EXCEPTION_DETAIL
     Traceback (most recent call last):
         ...
-    NotANamelistFileError: ERROR: File 'foo' does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML), skipping
+    NotANamelistFileError: ERROR: File 'foo' does not appear to be a Fortran namelist file (YAML and TOML files are recognized only by a .yaml, .yml or _toml filename suffix)
 
     >>> teststr = '''&nml
     ... val = 'one', 'two',
@@ -282,9 +282,9 @@ def _parse_namelists(namelist_lines, filename):
             if namelist_re.match(line) is None:
                 expect(
                     rv != {},
-                    "File '{}' does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML), skipping".format(
-                        filename
-                    ),
+                    "File '{}' does not appear to be a Fortran namelist file "
+                    "(YAML and TOML files are recognized only by a .yaml, .yml "
+                    "or _toml filename suffix)".format(filename),
                     exc_type=NotANamelistFileError,
                 )
                 expect(
@@ -969,16 +969,24 @@ def compare_namelist_files(gold_file, compare_file, case=None):
 
 ###############################################################################
 def is_namelist_file(file_path: str) -> bool:
-    """
-    Returns True if the file is a so called "namelist" file, False otherwise.
-    Raises an error if the file does not exist.
-    By namelist file it means a file that can be parsed by compare_namelist_files
-    which includes: Fortran namelist files, YAML files, and TOML files.
-    """
     ###############################################################################
+    """Check whether a file is a "namelist" file that compare_namelist_files can compare.
+
+    Args:
+        file_path: Path to the file to check.
+
+    Returns:
+        True if the file is a file that compare_namelist_files can compare;
+        False otherwise.
+
+    Raises:
+        Exception: Any error from compare_namelist_files other than
+            NotANamelistFileError; for example, if the file does not exist,
+            or appears to be a namelist file but cannot be parsed.
+    """
     try:
-        # NOTE: This trys comparing the input "namelist" (Fortran namelist, yaml, or toml format) file to itself
-        #       It raises an error if it isn't a recognized format
+        # Compare the file with itself, so that it is parsed by exactly the
+        # same code that NLCOMP will use to compare it.
         compare_namelist_files(file_path, file_path)
     except NotANamelistFileError:
         return False
