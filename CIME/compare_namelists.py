@@ -11,6 +11,10 @@ logger = logging.getLogger(__name__)
 # pragma pylint: disable=unsubscriptable-object
 
 
+class NotANamelistFileError(CIMEError):
+    """A file's contents could not be recognized as a Fortran namelist."""
+
+
 ###############################################################################
 def _normalize_lists(value_str):
     ###############################################################################
@@ -168,7 +172,7 @@ def _parse_namelists(namelist_lines, filename):
     >>> _parse_namelists('blah', 'foo') # doctest: +IGNORE_EXCEPTION_DETAIL
     Traceback (most recent call last):
         ...
-    CIMEError: ERROR: File 'foo' does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML), skipping
+    NotANamelistFileError: ERROR: File 'foo' does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML), skipping
 
     >>> teststr = '''&nml
     ... val = 'one', 'two',
@@ -281,6 +285,7 @@ def _parse_namelists(namelist_lines, filename):
                     "File '{}' does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML), skipping".format(
                         filename
                     ),
+                    exc_type=NotANamelistFileError,
                 )
                 expect(
                     False,
@@ -963,7 +968,7 @@ def compare_namelist_files(gold_file, compare_file, case=None):
 
 
 ###############################################################################
-def is_namelist_file(file_path):
+def is_namelist_file(file_path: str) -> bool:
     """
     Returns True if the file is a so called "namelist" file, False otherwise.
     Raises an error if the file does not exist.
@@ -975,10 +980,6 @@ def is_namelist_file(file_path):
         # NOTE: This trys comparing the input "namelist" (Fortran namelist, yaml, or toml format) file to itself
         #       It raises an error if it isn't a recognized format
         compare_namelist_files(file_path, file_path)
-    except CIMEError as e:
-        assert (
-            "does not appear to be a recognized format for a 'namelist file' (Fortran namelist, YAML, or TOML)"
-            in str(e)
-        ), str(e)
+    except NotANamelistFileError:
         return False
     return True

@@ -1,4 +1,7 @@
-# Unit tests for CIME.compare_namelists: normalized_dict_compare and TOML comparison.
+# Unit tests for CIME.compare_namelists: normalized_dict_compare, TOML comparison
+# and is_namelist_file.
+import sys
+
 import pytest
 
 from CIME.compare_namelists import (
@@ -6,7 +9,7 @@ from CIME.compare_namelists import (
     is_namelist_file,
     normalized_dict_compare,
 )
-
+from CIME.core.exceptions import CIMEError
 
 ###############################################################################
 # normalized_dict_compare
@@ -179,7 +182,7 @@ def test_normalized_dict_compare_ordered_tuple():
 
 
 ###############################################################################
-# TOML comparison through compare_namelist_files and is_namelist_file
+# TOML comparison through compare_namelist_files
 ###############################################################################
 
 
@@ -249,11 +252,73 @@ def test_toml_array_order_count_and_type(tmp_path, golden_toml_array, test_toml_
     assert "outputs" in diff_report
 
 
-def test_underscore_toml_extension(tmp_path):
-    """Verify TOML files ending in _toml (such as mizuroute_toml) are recognized as namelist files, so NLCOMP routes them to _compare_tomls."""
+###############################################################################
+# is_namelist_file
+###############################################################################
+
+
+def test_is_namelist_file_fortran_namelist(tmp_path):
+    """Verify that a Fortran namelist file is recognized as a namelist file."""
     # Context
-    content = "[route_opt]\nvalue = 5\n"
-    golden_file, _ = _write_golden_and_test_tomls(tmp_path, content, content)
+    nml_file = tmp_path / "drv_in"
+    nml_file.write_text("&nml\n  val = 1\n/\n")
 
     # Act / Assert
-    assert is_namelist_file(golden_file)
+    assert is_namelist_file(str(nml_file))
+
+
+def test_is_namelist_file_underscore_toml(tmp_path):
+    """Verify TOML files ending in _toml (such as mizuroute_toml) are recognized as namelist files, so NLCOMP routes them to _compare_tomls."""
+    # Context
+    toml_file = tmp_path / "mizuroute_toml"
+    toml_file.write_text("[route_opt]\nvalue = 5\n")
+
+    # Act / Assert
+    assert is_namelist_file(str(toml_file))
+
+
+def test_is_namelist_file_not_a_namelist(tmp_path):
+    """Verify that a file that does not start like a namelist is not a namelist file."""
+    # Context
+    text_file = tmp_path / "some_file"
+    text_file.write_text("just some text\n")
+
+    # Act / Assert
+    assert not is_namelist_file(str(text_file))
+
+
+def test_is_namelist_file_malformed_namelist(tmp_path):
+    """Verify that a parse error after a namelist group is raised, not reported as 'not a namelist'."""
+    # Context
+    nml_file = tmp_path / "drv_in"
+    nml_file.write_text("&nml\n  val = 1\n/\njunk\n")
+
+    # Act / Assert
+    with pytest.raises(CIMEError, match="did not begin a namelist"):
+        is_namelist_file(str(nml_file))
+
+
+def test_is_namelist_file_missing_file(tmp_path):
+    """Verify that a missing file raises a CIMEError rather than an AssertionError."""
+    # Context
+    missing_file = tmp_path / "does_not_exist"
+
+    # Act / Assert
+    with pytest.raises(CIMEError, match="File not found"):
+        is_namelist_file(str(missing_file))
+
+
+def test_is_namelist_file_toml_without_parser(tmp_path, monkeypatch):
+    """Verify that a _toml file raises a CIMEError, not an AssertionError, when no TOML parser is available."""
+    # Context
+    toml_file = tmp_path / "mizuroute_toml"
+    toml_file.write_text("[route_opt]\nvalue = 5\n")
+
+    # Mocks
+    # A None entry in sys.modules makes the import raise ImportError.
+    monkeypatch.setitem(sys.modules, "tomllib", None)
+    monkeypatch.setitem(sys.modules, "tomli", None)
+
+    # Act / Assert
+    with pytest.raises(CIMEError, match="neither tomllib nor tomli is available"):
+        is_namelist_file(str(toml_file))
