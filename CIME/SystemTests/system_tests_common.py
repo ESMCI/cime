@@ -698,15 +698,7 @@ class SystemTestsCommon(object):
         stop_option = self._case.get_value("STOP_OPTION")
         run_type = self._case.get_value("RUN_TYPE")
         rundir = self._case.get_value("RUNDIR")
-        try:
-            self._case.check_all_input_data()
-        except CIMEError:
-            caseroot = self._case.get_value("CASEROOT")
-            raise CIMEError(
-                "Could not find all inputdata on any server, try "
-                "manually running `./check_input_data --download "
-                f"--verbose` from {caseroot!r}."
-            ) from None
+        self._check_input_data()
         if submit_resubmits is None:
             do_resub = self._case.get_value("BATCH_SYSTEM") != "none"
         else:
@@ -748,6 +740,22 @@ class SystemTestsCommon(object):
 
         if st_archive:
             self._case.case_st_archive(resubmit=True)
+
+    def _check_input_data(self) -> None:
+        """Make sure the case's input data is present, downloading it if needed.
+
+        Raises:
+            CIMEError: If some input data could not be found on any server.
+        """
+        try:
+            self._case.check_all_input_data()
+        except CIMEError:
+            caseroot = self._case.get_value("CASEROOT")
+            raise CIMEError(
+                "Could not find all inputdata on any server, try "
+                "manually running `./check_input_data --download "
+                f"--verbose` from {caseroot!r}."
+            ) from None
 
     def _coupler_log_indicates_run_complete(self):
         newestcpllogfiles = get_latest_cpl_logs(self._case)
@@ -1417,6 +1425,14 @@ if [ "$MY_RANK" -eq 0 ]; then
         super(FakeTest, self).run_indv(
             suffix, st_archive=st_archive, submit_resubmits=submit_resubmits
         )
+
+    def _check_input_data(self) -> None:
+        """Skip the input data check, because a fake model reads no input data.
+
+        Checking would download any missing files from remote input-data
+        servers, which makes fake tests fail whenever those servers do.
+        """
+        logger.info("Skipping input data check for fake test")
 
 
 class TESTRUNPASS(FakeTest):
