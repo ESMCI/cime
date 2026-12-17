@@ -1,3 +1,4 @@
+import logging
 import re
 import tempfile
 import unittest
@@ -8,14 +9,18 @@ from unittest import mock
 from CIME.bless_test_results import (
     _bless_memory,
     _bless_throughput,
+    _quiet,
     bless_history,
     bless_namelists,
     bless_test_results,
     is_hist_bless_needed,
+    is_namelist_bless_needed,
 )
 from CIME.test_status import ALL_PHASES, GENERATE_PHASE
 from CIME.tests import utils as test_utils
 from CIME.utils import CIMEError
+
+bless_logger = logging.getLogger("CIME.bless_test_results")
 
 
 class FakeSystemTest:
@@ -544,7 +549,10 @@ class TestUnitBlessTestResults(unittest.TestCase):
         ts = TestStatus.return_value
         ts.get_name.return_value = "SMS.f19_g16.S.docker_gnu"
         ts.get_overall_test_status.return_value = ("PASS", "RUN")
-        ts.get_status.side_effect = ["FAIL", "PASS", "PASS"]
+        ts.get_status.side_effect = lambda phase: {
+            "SETUP": "PASS",
+            "NLCOMP": "FAIL",
+        }.get(phase, "PASS")
 
         case = Case.return_value.__enter__.return_value
 
@@ -828,7 +836,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         ts = TestStatus.return_value
         ts.get_name.return_value = "SMS.f19_g16.S.docker_gnu"
         ts.get_overall_test_status.return_value = ("PASS", "RUN")
-        ts.get_status.side_effect = ["FAIL"] + ["PASS"] * 9
+        ts.get_status.side_effect = ["PASS", "FAIL"] + ["PASS"] * 8
 
         case = Case.return_value.__enter__.return_value
         case.get_value.side_effect = [None, None]
@@ -866,7 +874,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
         ts = TestStatus.return_value
         ts.get_name.return_value = "SMS.f19_g16.S.docker_gnu"
         ts.get_overall_test_status.return_value = ("PASS", "RUN")
-        ts.get_status.side_effect = ["FAIL"] + ["PASS"] * 9
+        ts.get_status.side_effect = ["PASS", "FAIL"] + ["PASS"] * 8
 
         case = Case.return_value.__enter__.return_value
         case.get_value.side_effect = [None, None]
@@ -1085,6 +1093,62 @@ class TestUnitBlessTestResults(unittest.TestCase):
 
         assert needed
         assert broken_blesses == []
+
+    def test_is_namelist_bless_needed_setup_fail(self):
+        ts = mock.MagicMock()
+        ts.get_status.side_effect = lambda phase: {"SETUP": "FAIL"}.get(phase)
+
+        broken_blesses = []
+
+        needed = is_namelist_bless_needed("SMS.f19_g16.A", ts, broken_blesses, True)
+
+        assert not needed
+        assert broken_blesses == [("SMS.f19_g16.A", "setup phase did not pass (SKIP)")]
+
+    def test_is_namelist_bless_needed_no_setup(self):
+        ts = mock.MagicMock()
+        ts.get_status.return_value = None
+
+        broken_blesses = []
+
+        needed = is_namelist_bless_needed("SMS.f19_g16.A", ts, broken_blesses, False)
+
+        assert not needed
+        assert broken_blesses == [("SMS.f19_g16.A", "no setup phase (SKIP)")]
+
+    def test_is_namelist_bless_needed(self):
+        ts = mock.MagicMock()
+        ts.get_status.side_effect = lambda phase: {
+            "SETUP": "PASS",
+            "NLCOMP": "FAIL",
+        }.get(phase)
+
+        broken_blesses = []
+
+        assert is_namelist_bless_needed("SMS.f19_g16.A", ts, broken_blesses, False)
+        assert broken_blesses == []
+
+    def test_is_namelist_bless_needed_nl_pass(self):
+        ts = mock.MagicMock()
+        ts.get_status.return_value = "PASS"
+
+        assert not is_namelist_bless_needed("SMS.f19_g16.A", ts, [], False)
+        assert is_namelist_bless_needed("SMS.f19_g16.A", ts, [], True)
+
+    def test_quiet_suppresses_info_not_warning(self):
+        with self.assertLogs("CIME.bless_test_results", level="WARNING") as logs:
+            with _quiet(False):
+                bless_logger.info("hidden")
+                bless_logger.warning("shown")
+
+        assert logs.output == ["WARNING:CIME.bless_test_results:shown"]
+
+    def test_quiet_verbose_keeps_info(self):
+        with self.assertLogs("CIME.bless_test_results", level="INFO") as logs:
+            with _quiet(True):
+                bless_logger.info("shown")
+
+        assert logs.output == ["INFO:CIME.bless_test_results:shown"]
 
     def test_is_bless_needed_run_phase_fail(self):
         ts = mock.MagicMock()

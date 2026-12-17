@@ -1,6 +1,8 @@
+import contextlib
 import logging
 import os
 import re
+from typing import Iterator, List, Optional, Tuple
 
 import CIME.compare_namelists
 import CIME.simple_compare
@@ -17,6 +19,7 @@ from CIME.test_status import (
     MEMCOMP_PHASE,
     NAMELIST_PHASE,
     RUN_PHASE,
+    SETUP_PHASE,
     TEST_FAIL_STATUS,
     TEST_PASS_STATUS,
     THROUGHPUT_PHASE,
@@ -77,6 +80,30 @@ class BlessError(Exception):
         reason_str = ",".join(self._reasons) if len(self) > 0 else ""
 
         return f"BlessError(reasons=[{reason_str}])"
+
+
+@contextlib.contextmanager
+def _quiet(verbose: bool) -> Iterator[None]:
+    """Suppress INFO and DEBUG log records unless ``verbose`` is set.
+
+    Warnings and errors are always emitted.
+
+    Args:
+        verbose: When True, leave logging untouched.
+
+    Yields:
+        None. Logging is restored on exit.
+    """
+    if verbose:
+        yield
+        return
+
+    previous = logging.root.manager.disable
+    logging.disable(logging.INFO)
+    try:
+        yield
+    finally:
+        logging.disable(previous)
 
 
 def _bless_throughput(
@@ -172,7 +199,7 @@ def bless_namelists(
     # re-run create_test.
 
     # Update namelist files
-    logger.info("Test '{}' had namelist diff".format(test_name))
+    logger.debug("Test '{}' had namelist diff".format(test_name))
     create_test_gen_args = " {} ".format(get_create_test_generate_args(baseline_name))
 
     if new_test_root is not None:
@@ -278,6 +305,7 @@ def bless_test_results(
     bless_mem=False,
     bless_perf=False,
     dry_run=False,
+    verbose=False,
     **_,  # Capture all for extra
 ):
     if bless_perf:
@@ -364,10 +392,9 @@ def bless_test_results(
 
         # See if we need to bless namelist
         if namelists_only or bless_all_non_perf:
-            if no_skip_pass:
-                nl_bless = True
-            else:
-                nl_bless = ts.get_status(NAMELIST_PHASE) != TEST_PASS_STATUS
+            nl_bless = is_namelist_bless_needed(
+                test_name, ts, broken_blesses, no_skip_pass, verbose
+            )
         else:
             nl_bless = False
 
@@ -376,7 +403,13 @@ def bless_test_results(
         # Skip if test is build only i.e. testopts contains "B"
         if not build_only:
             hist_bless = is_hist_bless_needed(
-                test_name, ts, broken_blesses, overall_result, no_skip_pass, phase
+                test_name,
+                ts,
+                broken_blesses,
+                overall_result,
+                no_skip_pass,
+                phase,
+                verbose,
             ) and (hist_only or bless_all_non_perf)
             tput_bless = (
                 bless_tput and ts.get_status(THROUGHPUT_PHASE) != TEST_PASS_STATUS
@@ -393,15 +426,13 @@ def bless_test_results(
             logger.info(
                 f"NOTHING to bless for test: {test_name}, most recent result: {overall_result}"
             )
+
         else:
             # Report that we have discovered a blessable case
             logger.info(
-                "###############################################################################"
+                f"BLESSing results for test: {test_name}, most recent result: {overall_result}"
             )
-            logger.info(
-                f"Blessing results for test: {test_name}, most recent result: {overall_result}"
-            )
-            logger.info(f"Case dir: {test_dir}")
+            logger.info(f"  Case dir: {test_dir}")
 
             # Now, do the bless
             logger.debug("Determined blesses for {!r}".format(test_name))
@@ -440,6 +471,7 @@ def bless_test_results(
                         pes_file,
                         new_test_root,
                         new_test_id,
+                        verbose=verbose,
                     )
                 except BlessError as e:
                     for reason in e:
@@ -494,8 +526,9 @@ def _bless_test(
     pes_file,
     new_test_root,
     new_test_id,
+    verbose=False,
 ):
-    with Case(test_dir) as case:
+    with Case(test_dir) as case, _quiet(verbose):
         # Resolve baseline_name and baseline_root
         if baseline_name is None:
             baseline_name_resolved = case.get_value("BASELINE_NAME_CMP")
@@ -530,6 +563,8 @@ def _bless_test(
             )
             if not success:
                 bless_errors.append(reason)
+            else:
+                _report(verbose, "namelists", test_name)
 
         # Bless hist files
         if hist_bless:
@@ -542,6 +577,8 @@ def _bless_test(
 
             if not success:
                 bless_errors.append(reason)
+            else:
+                _report(verbose, "history", test_name)
 
         if tput_bless:
             success, reason = _bless_throughput(
@@ -553,6 +590,8 @@ def _bless_test(
 
             if not success:
                 bless_errors.append(reason)
+            else:
+                _report(verbose, "throughput", test_name)
 
         if mem_bless:
             success, reason = _bless_memory(
@@ -564,6 +603,8 @@ def _bless_test(
 
             if not success:
                 bless_errors.append(reason)
+            else:
+                _report(verbose, "memory", test_name)
 
         if lock_baselines:
             baseline_full_dir = os.path.join(
@@ -582,24 +623,105 @@ def _bless_test(
             raise BlessError(test_name, bless_errors)
 
 
+def _report(verbose: bool, what: str, test_name: str) -> None:
+    """Emit the single summary line for a successful bless.
+
+    Logging is normally silenced inside ``_bless_test`` when not verbose, so
+    the line is emitted past that filter.
+
+    Args:
+        verbose: Whether verbose output is on; it then already has full detail.
+        what: Kind of bless performed, e.g. ``namelists``.
+        test_name: Test that was blessed.
+    """
+    if verbose:
+        logger.info("  Blessed %s for test: %s", what, test_name)
+        return
+
+    previous = logging.root.manager.disable
+    logging.disable(logging.NOTSET)
+    try:
+        logger.info("  Blessed %s for test: %s", what, test_name)
+    finally:
+        logging.disable(previous)
+
+
+def is_namelist_bless_needed(
+    test_name: str,
+    ts: TestStatus,
+    broken_blesses: List[Tuple[str, str]],
+    no_skip_pass: bool,
+    verbose: bool = False,
+) -> bool:
+    """Decide whether a test's namelists should be blessed.
+
+    Namelists are generated by the SETUP phase, so a test whose SETUP phase
+    did not pass is skipped and recorded in ``broken_blesses``.
+
+    Args:
+        test_name: Full name of the test.
+        ts: Status of the test.
+        broken_blesses: List of (test name, reason) updated when skipped.
+        no_skip_pass: Bless even if the namelist comparison passed.
+        verbose: Include the full phase status dump in the skip warning.
+
+    Returns:
+        True if the namelists should be blessed.
+    """
+    setup_result = ts.get_status(SETUP_PHASE)
+
+    if setup_result != TEST_PASS_STATUS:
+        reason = (
+            "no setup phase (SKIP)"
+            if setup_result is None
+            else "setup phase did not pass (SKIP)"
+        )
+        broken_blesses.append((test_name, reason))
+        _warn_skipped(test_name, "setup", ts, verbose)
+        return False
+
+    if no_skip_pass:
+        return True
+
+    return ts.get_status(NAMELIST_PHASE) != TEST_PASS_STATUS
+
+
+def _warn_skipped(
+    test_name: str, phase_name: str, ts: TestStatus, verbose: bool
+) -> None:
+    """Warn that a bless was skipped, with detail only when verbose."""
+    if verbose:
+        logger.warning(
+            "Test '{}' {} phase did not pass, not safe to bless, test status = ...\n{}".format(
+                test_name, phase_name, ts.phase_statuses_dump()
+            )
+        )
+    else:
+        logger.debug(
+            "Test '{}' skipped: {} phase did not pass".format(test_name, phase_name)
+        )
+
+
 def is_hist_bless_needed(
-    test_name, ts, broken_blesses, overall_result, no_skip_pass, phase
-):
+    test_name: str,
+    ts: TestStatus,
+    broken_blesses: List[Tuple[str, str]],
+    overall_result: Optional[str],
+    no_skip_pass: bool,
+    phase: Optional[str],
+    verbose: bool = False,
+) -> bool:
     needed = False
 
     run_result = ts.get_status(RUN_PHASE)
 
     if run_result is None:
         broken_blesses.append((test_name, "no run phase (SKIP)"))
-        logger.warning("Test '{}' did not make it to run phase".format(test_name))
+        logger.debug("Test '{}' did not make it to run phase".format(test_name))
         needed = False
     elif run_result != TEST_PASS_STATUS:
         broken_blesses.append((test_name, "run phase did not pass (SKIP)"))
-        logger.warning(
-            "Test '{}' run phase did not pass, not safe to bless, test status = ...\n{}".format(
-                test_name, ts.phase_statuses_dump()
-            )
-        )
+        _warn_skipped(test_name, "run", ts, verbose)
         needed = False
     elif overall_result == TEST_FAIL_STATUS:
         # Sometimes a test might fail only during the generate phase; e.g., if the user doesn't have
@@ -618,11 +740,12 @@ def is_hist_bless_needed(
             needed = True
         else:
             broken_blesses.append((test_name, "test did not pass (SKIP)"))
-            logger.warning(
-                "Test '{}' did not pass due to phase {}, not safe to bless, test status = ...\n{}".format(
-                    test_name, phase, ts.phase_statuses_dump()
+            if verbose:
+                logger.warning(
+                    "Test '{}' did not pass due to phase {}, not safe to bless, test status = ...\n{}".format(
+                        test_name, phase, ts.phase_statuses_dump()
+                    )
                 )
-            )
             needed = False
 
     elif no_skip_pass:
