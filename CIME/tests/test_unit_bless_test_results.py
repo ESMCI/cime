@@ -645,7 +645,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
     ):
         # Context
         system_test = FakeSystemTest(
-            result=(False, "HOMME tests cannot be blessed with bless_test_results")
+            result=(False, "Custom tests cannot be blessed with bless_test_results")
         )
 
         # Mocks
@@ -654,17 +654,17 @@ class TestUnitBlessTestResults(unittest.TestCase):
         find_system_test.return_value = lambda _case: system_test
 
         get_test_status_files.return_value = [
-            "/tmp/cases/SMS.f19_g16.HOMME.docker_gnu.12345/TestStatus",
+            "/tmp/cases/SMS.f19_g16.CUSTOM.docker_gnu.12345/TestStatus",
         ]
 
         ts = TestStatus.return_value
-        ts.get_name.return_value = "SMS.f19_g16.HOMME.docker_gnu"
+        ts.get_name.return_value = "SMS.f19_g16.CUSTOM.docker_gnu"
         ts.get_overall_test_status.return_value = ("PASS", "RUN")
         ts.get_status.side_effect = ["PASS", "PASS", "PASS", "PASS", "PASS"]
 
         case = Case.return_value.__enter__.return_value
         case.get_value.side_effect = make_bless_case(
-            CASEBASEID="SMS.f19_g16.HOMME.docker_gnu", TESTCASE="HOMME"
+            CASEBASEID="SMS.f19_g16.CUSTOM.docker_gnu", TESTCASE="CUSTOM"
         ).get_value.side_effect
 
         # Act
@@ -678,7 +678,7 @@ class TestUnitBlessTestResults(unittest.TestCase):
 
         # Assert
         assert not success
-        find_system_test.assert_called_once_with("HOMME", case)
+        find_system_test.assert_called_once_with("CUSTOM", case)
         assert system_test.calls == [("/tmp/baseline", "master")]
 
     @mock.patch("CIME.bless_test_results.find_system_test")
