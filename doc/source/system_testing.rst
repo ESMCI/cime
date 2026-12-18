@@ -582,7 +582,7 @@ The following example copies the ensemble output of a multi-instance test into t
 
           return True, None
 
-Baselines that can only be produced by running the test, for example HOMME's, which are built by its own build system, can be blessed by re-running the test with generation on. ``CIME.test_utils.get_create_test_generate_args`` returns the ``create_test`` generate flags for the model's flag mode (``-g <name>`` or ``-g -b <name>``).
+Baselines that can only be produced by running the test, for example HOMME's (defined in ``components/homme/cime_config``), which are built by its own build system, can be blessed by re-running the test with generation on. ``CIME.test_utils.get_create_test_generate_args`` returns the ``create_test`` generate flags for the model's flag mode (``-g <name>`` or ``-g -b <name>``).
 
 .. code-block:: python
 
