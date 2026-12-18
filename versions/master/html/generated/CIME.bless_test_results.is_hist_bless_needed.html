@@ -24,7 +24,7 @@
     <script src="../_static/js/theme.js"></script>
     <link rel="index" title="Index" href="../genindex.html" />
     <link rel="search" title="Search" href="../search.html" />
-    <link rel="next" title="CIME.bless_test_results.BlessError" href="CIME.bless_test_results.BlessError.html" />
+    <link rel="next" title="CIME.bless_test_results.is_namelist_bless_needed" href="CIME.bless_test_results.is_namelist_bless_needed.html" />
     <link rel="prev" title="CIME.bless_test_results.bless_test_results" href="CIME.bless_test_results.bless_test_results.html" /> 
 </head>
 
@@ -79,6 +79,7 @@
 <li class="toctree-l4"><a class="reference internal" href="#CIME.bless_test_results.is_hist_bless_needed"><code class="docutils literal notranslate"><span class="pre">is_hist_bless_needed()</span></code></a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="CIME.bless_test_results.is_namelist_bless_needed.html">CIME.bless_test_results.is_namelist_bless_needed</a></li>
 <li class="toctree-l3"><a class="reference internal" href="CIME.bless_test_results.BlessError.html">CIME.bless_test_results.BlessError</a></li>
 </ul>
 </li>
@@ -142,7 +143,7 @@
 <h1>CIME.bless_test_results.is_hist_bless_needed<a class="headerlink" href="#cime-bless-test-results-is-hist-bless-needed" title="Link to this heading"></a></h1>
 <dl class="py function">
 <dt class="sig sig-object py" id="CIME.bless_test_results.is_hist_bless_needed">
-<span class="sig-prename descclassname"><span class="pre">CIME.bless_test_results.</span></span><span class="sig-name descname"><span class="pre">is_hist_bless_needed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">test_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ts</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">broken_blesses</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overall_result</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">no_skip_pass</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">phase</span></span></em><span class="sig-paren">)</span><a class="reference external" href="https://github.com/esmci/cime/blob/master/CIME/bless_test_results.py"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#CIME.bless_test_results.is_hist_bless_needed" title="Link to this definition"></a></dt>
+<span class="sig-prename descclassname"><span class="pre">CIME.bless_test_results.</span></span><span class="sig-name descname"><span class="pre">is_hist_bless_needed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">test_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ts</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="CIME.test_status.TestStatus.html#CIME.test_status.TestStatus" title="CIME.test_status.TestStatus"><span class="pre">TestStatus</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">broken_blesses</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overall_result</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">no_skip_pass</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">phase</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="reference external" href="https://github.com/esmci/cime/blob/master/CIME/bless_test_results.py"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#CIME.bless_test_results.is_hist_bless_needed" title="Link to this definition"></a></dt>
 <dd></dd></dl>
 
 </section>
@@ -152,7 +153,7 @@
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
         <a href="CIME.bless_test_results.bless_test_results.html" class="btn btn-neutral float-left" title="CIME.bless_test_results.bless_test_results" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
-        <a href="CIME.bless_test_results.BlessError.html" class="btn btn-neutral float-right" title="CIME.bless_test_results.BlessError" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+        <a href="CIME.bless_test_results.is_namelist_bless_needed.html" class="btn btn-neutral float-right" title="CIME.bless_test_results.is_namelist_bless_needed" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 
   <hr/>

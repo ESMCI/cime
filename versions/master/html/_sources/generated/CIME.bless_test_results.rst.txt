@@ -23,6 +23,7 @@ CIME.bless\_test\_results
                     bless_namelists
                     bless_test_results
                     is_hist_bless_needed
+                    is_namelist_bless_needed
         
     
 
