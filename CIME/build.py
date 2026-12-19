@@ -67,7 +67,6 @@ _CMD_ARGS_FOR_BUILD = (
     "COMP_ROF",
     "COMP_WAV",
     "COMPARE_TO_NUOPC",
-    "HOMME_TARGET",
     "OCN_SUBMODEL",
     "CISM_USE_TRILINOS",
     "USE_TRILINOS",
@@ -307,10 +306,6 @@ def get_standard_cmake_args(case, sharedpath):
 
     for var in _CMD_ARGS_FOR_BUILD:
         cmake_args += xml_to_make_variable(case, var, cmake=True)
-
-    atm_model = case.get_value("COMP_ATM")
-    if atm_model == "scream":
-        cmake_args += xml_to_make_variable(case, "HOMME_TARGET", cmake=True)
 
     # Disable compiler checks
     cmake_args += " -DCMAKE_C_COMPILER_WORKS=1 -DCMAKE_CXX_COMPILER_WORKS=1 -DCMAKE_Fortran_COMPILER_WORKS=1"
