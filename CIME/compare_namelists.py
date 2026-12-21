@@ -283,7 +283,7 @@ def _parse_namelists(namelist_lines, filename):
                 expect(
                     rv != {},
                     "File '{}' does not appear to be a Fortran namelist file "
-                    "(YAML and TOML files are recognized only by a .yaml, .yml, .toml"
+                    "(YAML and TOML files are recognized only by a .yaml, .yml, .toml "
                     "or _toml filename suffix)".format(filename),
                     exc_type=NotANamelistFileError,
                 )
