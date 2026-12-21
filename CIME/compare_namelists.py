@@ -172,7 +172,7 @@ def _parse_namelists(namelist_lines, filename):
     >>> _parse_namelists('blah', 'foo') # doctest: +IGNORE_EXCEPTION_DETAIL
     Traceback (most recent call last):
         ...
-    NotANamelistFileError: ERROR: File 'foo' does not appear to be a Fortran namelist file (YAML and TOML files are recognized only by a .yaml, .yml or _toml filename suffix)
+    NotANamelistFileError: ERROR: File 'foo' does not appear to be a Fortran namelist file (YAML and TOML files are recognized only by a .yaml, .yml, .toml or _toml filename suffix)
 
     >>> teststr = '''&nml
     ... val = 'one', 'two',
@@ -283,7 +283,7 @@ def _parse_namelists(namelist_lines, filename):
                 expect(
                     rv != {},
                     "File '{}' does not appear to be a Fortran namelist file "
-                    "(YAML and TOML files are recognized only by a .yaml, .yml "
+                    "(YAML and TOML files are recognized only by a .yaml, .yml, .toml"
                     "or _toml filename suffix)".format(filename),
                     exc_type=NotANamelistFileError,
                 )
