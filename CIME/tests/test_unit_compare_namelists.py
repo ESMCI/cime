@@ -277,6 +277,16 @@ def test_is_namelist_file_underscore_toml(tmp_path):
     assert is_namelist_file(str(toml_file))
 
 
+def test_is_namelist_file_toml_extension(tmp_path):
+    """Verify TOML files with a toml extension (such as mizuroute.toml) are recognized as namelist files, so NLCOMP routes them to _compare_tomls."""
+    # Context
+    toml_file = tmp_path / "mizuroute.toml"
+    toml_file.write_text("[route_opt]\nvalue = 5\n")
+
+    # Act / Assert
+    assert is_namelist_file(str(toml_file))
+
+
 def test_is_namelist_file_not_a_namelist(tmp_path):
     """Verify that a file that does not start like a namelist is not a namelist file."""
     # Context
