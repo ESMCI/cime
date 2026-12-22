@@ -23,15 +23,23 @@ Module loading and command-line arguments
 **Compatibility:** The existing ``CIME.utils`` imports remain available. No
 downstream change is required when adopting this revision.
 
-To use the new locations for dynamic module loading and deprecated argument
-actions, replace imports as follows::
+To use the new locations for dynamic module loading, component dispatch, and
+deprecated argument actions, replace imports as follows::
 
     # Before
-    from CIME.utils import deprecate_action, import_from_file
+    from CIME.utils import deprecate_action, import_and_run_sub_or_cmd, import_from_file
 
     # After
     from CIME.core.argparse import deprecate_action
     from CIME.core.imports import import_from_file
+    from CIME.core.runner import import_and_run_sub_or_cmd
+
+The component dispatcher now looks up ``fixup_sys_path`` and ``expect`` in
+``CIME.core.runner``; update test patches of those dependencies accordingly.
+Its fallback still resolves ``CIME.utils.run_sub_or_cmd`` at call time for
+compatibility. The existing ``CIME.utils.import_and_run_sub_or_cmd`` import
+and the earlier ``CIME.core.imports.import_and_run_sub_or_cmd`` path remain
+aliases of the core function.
 
 Logging
 ~~~~~~~
@@ -96,6 +104,16 @@ Standalone entrypoints retain their initial ``sys.path`` insertions because
 ``CIME.core.bootstrap`` cannot be imported until CIME is already discoverable.
 The bootstrap module is not a drop-in replacement for the existing standalone
 script setup.
+
+For compatibility, a bare ``standard_script_setup`` import checks the Python
+version before prepending the checkout root or setting ``CIMEROOT``. This check
+remains separate from the equivalent core check because the latter requires
+CIME to be importable. The ``CIME.XML.standard_module_setup`` compatibility
+module instead appends its ``LIB_DIR`` unconditionally, including when that
+path is already present.
+Importing or reloading it therefore can leave duplicate entries in ``sys.path``.
+These distinct startup behaviors should not be replaced with
+``bootstrap_cime``, which reorders paths and sets ``CIMEROOT`` by default.
 
 For a standalone script, one option is to require ``CIMEROOT`` to point to a
 CIME checkout and add it to ``sys.path`` before importing the bootstrap module::

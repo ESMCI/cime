@@ -8,12 +8,18 @@ from typing import Optional
 import pytest
 
 from CIME import utils
-from CIME.core import imports
+from CIME.core import bootstrap, exceptions, imports
 
 
 def test_import_from_file_legacy_export() -> None:
     """The legacy import refers to the core implementation."""
     assert utils.import_from_file is imports.import_from_file
+
+
+def test_core_imports_retains_dependency_exports() -> None:
+    """The core imports module keeps its historical helper exports."""
+    assert imports.fixup_sys_path is bootstrap.fixup_sys_path
+    assert imports.expect is exceptions.expect
 
 
 def test_import_from_file_registers_before_execution(
