@@ -30,9 +30,9 @@ from CIME.utils import (
     batch_jobid,
     copy_local_macros_to_dir,
     expect,
+    import_from_file,
     file_contains_python_function,
     get_batch_script_for_job,
-    import_from_file,
     run_cmd_no_fail,
     safe_copy,
 )
