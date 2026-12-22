@@ -151,11 +151,12 @@ jobs:
           repository: ESCOMP/CESM
           path: cesm
           ref: cesm3.0-alphabranch
-      - name: Get ccs_config dependency
+      - name: Get CESM configuration dependencies
         working-directory: cesm
         run: |
-          # Need these for machine files
+          # Machine files and the driver configuration queried by --help.
           ./bin/git-fleximod update ccs_config
+          ./bin/git-fleximod update cmeps
 
           # Remove CIME to checkout
           rm -rf cime/

@@ -28,6 +28,7 @@ from contextlib import contextmanager
 # import from CIME.core; retain these until downstream migration is reviewed.
 # pylint: disable=unused-import
 from CIME.core.argparse import deprecate_action
+from CIME.core.bootstrap import fixup_sys_path
 from CIME.core.imports import import_from_file
 from CIME.core.exceptions import expect
 from CIME.core.logging import (
@@ -653,22 +654,6 @@ def file_contains_python_function(filepath, funcname):
                 break
 
     return has_function
-
-
-def fixup_sys_path(*additional_paths):
-    cimeroot = get_cime_root()
-
-    if cimeroot not in sys.path or sys.path.index(cimeroot) > 0:
-        sys.path.insert(0, cimeroot)
-
-    tools_path = get_tools_path()
-
-    if tools_path not in sys.path or sys.path.index(tools_path) > 1:
-        sys.path.insert(1, tools_path)
-
-    for i, x in enumerate(additional_paths):
-        if x not in sys.path or sys.path.index(x) > 2 + i:
-            sys.path.insert(2 + i, x)
 
 
 def import_and_run_sub_or_cmd(
