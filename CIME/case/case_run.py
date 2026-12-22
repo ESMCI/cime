@@ -11,6 +11,7 @@ import time
 
 from CIME.config import Config
 from CIME.core.exceptions import CIMEError
+from CIME.core.runner import run_sub_or_cmd
 from CIME.status import append_status, run_and_log_case_status
 from CIME.get_timing import get_timing
 from CIME.locked_files import check_lockedfiles
@@ -23,7 +24,6 @@ from CIME.utils import (
     new_lid,
     run_cmd,
     run_cmd_no_fail,
-    run_sub_or_cmd,
     safe_copy,
 )
 

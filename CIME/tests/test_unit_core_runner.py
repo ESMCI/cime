@@ -6,7 +6,8 @@ import subprocess
 import sys
 from itertools import permutations
 from pathlib import Path
-from typing import Iterator, Optional, get_args, get_origin, get_type_hints
+from types import ModuleType
+from typing import Iterator, Optional, Union, get_args, get_origin, get_type_hints
 
 import pytest
 
@@ -53,6 +54,18 @@ def test_import_and_run_sub_or_cmd_path_argument_annotation(parameter: str) -> N
     assert any(get_origin(item) is os.PathLike for item in alternatives)
 
 
+@pytest.mark.parametrize("parameter", ["logfile", "from_dir"])
+def test_run_sub_or_cmd_path_argument_annotation(parameter: str) -> None:
+    # Context / Act: stdlib type-hint introspection is a dynamic boundary.
+    annotation = get_type_hints(runner.run_sub_or_cmd)[parameter]
+    alternatives = get_args(annotation)
+
+    # Assert
+    assert str in alternatives
+    assert type(None) in alternatives
+    assert any(get_origin(item) is os.PathLike for item in alternatives)
+
+
 @pytest.mark.parametrize(
     "order", list(permutations(("CIME.core.runner", "CIME.core.imports", "CIME.utils")))
 )
@@ -73,6 +86,7 @@ def test_core_and_legacy_import_in_each_order(
         "assert runner.import_and_run_sub_or_cmd is import_and_run_sub_or_cmd\n"
         "assert imports.import_and_run_sub_or_cmd is import_and_run_sub_or_cmd\n"
         "assert utils.import_and_run_sub_or_cmd is import_and_run_sub_or_cmd\n"
+        "assert utils.run_sub_or_cmd is runner.run_sub_or_cmd\n"
     )
 
     # Act
@@ -213,7 +227,7 @@ def test_component_missing_or_lookup_errors_use_legacy_fallback(
     def fallback(*args: object) -> None:
         received.append(args)
 
-    monkeypatch.setattr(utils, "run_sub_or_cmd", fallback)
+    monkeypatch.setattr(runner, "run_sub_or_cmd", fallback)
     subargs = ("first", "second")
 
     # Act
@@ -249,7 +263,7 @@ def test_missing_component_forwards_path_arguments_to_legacy_fallback(
     def fallback(*args: object) -> None:
         received.append(args)
 
-    monkeypatch.setattr(utils, "run_sub_or_cmd", fallback)
+    monkeypatch.setattr(runner, "run_sub_or_cmd", fallback)
 
     # Act
     runner.import_and_run_sub_or_cmd(
@@ -263,7 +277,7 @@ def test_missing_component_forwards_path_arguments_to_legacy_fallback(
         from_dir=from_dir,
     )
 
-    # Assert: retain the original path objects through the legacy patch point.
+    # Assert: retain the original path objects through the runner patch point.
     assert len(received) == 1
     assert received[0][4] is logfile
     assert received[0][6] is from_dir
@@ -347,7 +361,7 @@ def test_fallback_error_suppresses_exception_chaining(
     def fallback(*args: object) -> None:
         raise ValueError("fallback failed")
 
-    monkeypatch.setattr(utils, "run_sub_or_cmd", fallback)
+    monkeypatch.setattr(runner, "run_sub_or_cmd", fallback)
 
     # Act / Assert
     with pytest.raises(ValueError, match="fallback failed") as caught:
@@ -366,7 +380,7 @@ def test_missing_component_logs_through_legacy_logger(
     # Context
     cmd = tmp_path / "buildnml"
     cmd.touch()
-    monkeypatch.setattr(utils, "run_sub_or_cmd", lambda *args: None)
+    monkeypatch.setattr(runner, "run_sub_or_cmd", lambda *args: None)
 
     # Act
     with caplog.at_level(logging.DEBUG, logger="CIME.utils"):
@@ -376,3 +390,247 @@ def test_missing_component_logs_through_legacy_logger(
 
     # Assert
     assert f"Could not import module '{component_name}_cime_py'" in caplog.text
+
+
+@pytest.fixture
+def legacy_runner_name(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Isolate the module and path mutations made by the legacy runner."""
+    name = "cime_test_run_target"
+    monkeypatch.setattr(sys, "path", sys.path[:])
+    monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    return name
+
+
+def test_run_sub_or_cmd_python_success(
+    tmp_path: Path,
+    legacy_runner_name: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Context
+    cmd = tmp_path / "command"
+    output = tmp_path / "result"
+    cmd.write_text(
+        "from pathlib import Path\n"
+        f"def {legacy_runner_name}(output, value):\n"
+        "    Path(output).write_text(value)\n"
+    )
+
+    # Act
+    with caplog.at_level(logging.INFO, logger="CIME.utils"):
+        result = utils.run_sub_or_cmd(
+            str(cmd),
+            "unused",
+            legacy_runner_name,
+            (str(output), "python ran"),
+            case=object(),
+        )
+
+    # Assert
+    assert result is None
+    assert output.read_text() == "python ran"
+    assert f"Calling {cmd}" in caplog.text
+    assert f"Running {cmd}" not in caplog.text
+
+
+@pytest.mark.parametrize("error", ["syntax", "attribute", "missing_attribute"])
+def test_run_sub_or_cmd_python_errors_fall_back_to_shell(
+    tmp_path: Path,
+    legacy_runner_name: str,
+    error: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Context: both scripts are executable despite the Python dispatch failing.
+    cmd = tmp_path / "command"
+    if error == "syntax":
+        cmd.write_text(
+            "#!/bin/sh\n: '\n"
+            f"def {legacy_runner_name}(:\n"
+            "'\nprintf 'shell fallback\\n'\n"
+        )
+    else:
+        delete_function = (
+            f"del {legacy_runner_name}\n" if error == "missing_attribute" else ""
+        )
+        cmd.write_text(
+            f"#!{sys.executable}\n"
+            f"def {legacy_runner_name}():\n"
+            "    raise AttributeError('from function')\n"
+            + delete_function
+            + "if __name__ == '__main__':\n"
+            + "    print('shell fallback')\n"
+        )
+    cmd.chmod(0o700)
+
+    # Act
+    with caplog.at_level(logging.INFO, logger="CIME.utils"):
+        runner.run_sub_or_cmd(str(cmd), "", legacy_runner_name, ())
+
+    # Assert
+    assert f"Running {cmd}" in caplog.text
+    assert "shell fallback" in caplog.text
+    assert (f"Calling {cmd}" in caplog.text) is (error != "syntax")
+
+
+@pytest.mark.parametrize("arguments", ["first second", ["first", "second"]])
+def test_run_sub_or_cmd_shell_arguments_and_working_directory(
+    tmp_path: Path, arguments: Union[str, list[str]]
+) -> None:
+    # Context
+    cmd = tmp_path / "command"
+    cmd.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > result\npwd >> result\n")
+    cmd.chmod(0o700)
+    working = tmp_path / "working"
+    working.mkdir()
+
+    # Act
+    runner.run_sub_or_cmd(str(cmd), arguments, "not_present", (), from_dir=working)
+
+    # Assert
+    assert (working / "result").read_text() == f"first\nsecond\n{working}\n"
+
+
+def test_run_sub_or_cmd_shell_forwards_timeout_and_logfile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Context
+    cmd = tmp_path / "command"
+    cmd.write_text("#!/bin/sh\n")
+    logfile = tmp_path / "shell.log"
+    calls: list[tuple[str, bool, str, float]] = []
+
+    def run_cmd(
+        command: str, *, combine_output: bool, from_dir: str, timeout: float
+    ) -> tuple[int, str, None]:
+        calls.append((command, combine_output, from_dir, timeout))
+        logfile.write_text("redirected output\n")
+        return 0, "", None
+
+    # Mock the process boundary, not the dispatch or its command construction.
+    monkeypatch.setattr(utils, "run_cmd", run_cmd)
+
+    # Act
+    runner.run_sub_or_cmd(
+        str(cmd), ["first", 2], "missing", (), str(logfile), None, str(tmp_path), 17
+    )
+
+    # Assert
+    assert calls == [(f"{cmd} first 2 >& {logfile} ", True, str(tmp_path), 17)]
+    assert logfile.read_text() == "redirected output\n"
+
+
+@pytest.mark.parametrize("with_logfile", [False, True])
+def test_run_sub_or_cmd_python_logging_and_error(
+    tmp_path: Path, legacy_runner_name: str, with_logfile: bool
+) -> None:
+    # Context
+    cmd = tmp_path / "command"
+    cmd.write_text(
+        "import logging, sys\n"
+        f"def {legacy_runner_name}():\n"
+        "    print('stdout output')\n"
+        "    print('stderr output', file=sys.stderr)\n"
+        f"    logging.getLogger({legacy_runner_name!r}).warning('logged output')\n"
+        "    raise ValueError('python failure')\n"
+    )
+    logfile = tmp_path / "python.log"
+    logfile.write_text("old content\n")
+    old_stdout, old_stderr = sys.stdout, sys.stderr
+
+    # Act / Assert
+    if with_logfile:
+        with pytest.raises(CIMEError, match="FAILED, cat"):
+            runner.run_sub_or_cmd(str(cmd), "", legacy_runner_name, (), str(logfile))
+        assert logfile.read_text() == (
+            "stdout output\nstderr output\nlogged output\npython failure"
+        )
+        assert sys.stdout is old_stdout
+        assert sys.stderr is old_stderr
+    else:
+        with pytest.raises(ValueError, match="python failure"):
+            runner.run_sub_or_cmd(str(cmd), "", legacy_runner_name, ())
+        assert logfile.read_text() == "old content\n"
+
+
+def test_run_sub_or_cmd_python_logfile_success(
+    tmp_path: Path, legacy_runner_name: str
+) -> None:
+    # Context
+    cmd = tmp_path / "command"
+    cmd.write_text(
+        "import logging, sys\n"
+        f"def {legacy_runner_name}():\n"
+        "    print('stdout')\n"
+        "    print('stderr', file=sys.stderr)\n"
+        f"    logging.getLogger({legacy_runner_name!r}).warning('log message')\n"
+    )
+    logfile = tmp_path / "python.log"
+    logfile.write_text("old content")
+
+    # Act
+    runner.run_sub_or_cmd(str(cmd), "", legacy_runner_name, (), logfile=logfile)
+
+    # Assert
+    assert logfile.read_text() == "stdout\nstderr\nlog message\n"
+
+
+@pytest.mark.parametrize("status", [0, 3])
+def test_run_sub_or_cmd_case_flush_and_read_order(tmp_path: Path, status: int) -> None:
+    # Context
+    events = tmp_path / "events"
+    cmd = tmp_path / "command"
+    cmd.write_text(f"#!/bin/sh\nprintf 'command\\n' >> {events}\nexit {status}\n")
+    cmd.chmod(0o700)
+
+    class Case:
+        def flush(self) -> None:
+            events.write_text("flush\n")
+
+        def read_xml(self) -> None:
+            with events.open("a") as stream:
+                stream.write("read\n")
+
+    # Act / Assert
+    if status:
+        with pytest.raises(CIMEError, match="FAILED, see above"):
+            runner.run_sub_or_cmd(str(cmd), "", "missing", (), case=Case())
+        assert events.read_text() == "flush\ncommand\n"
+    else:
+        runner.run_sub_or_cmd(str(cmd), "", "missing", (), case=Case())
+        assert events.read_text() == "flush\ncommand\nread\n"
+
+
+def test_run_sub_or_cmd_shell_logfile_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Context
+    cmd = tmp_path / "command"
+    cmd.write_text("#!/bin/sh\n")
+    logfile = tmp_path / "shell.log"
+
+    def run_cmd(
+        command: str, *, combine_output: bool, from_dir: object, timeout: object
+    ) -> tuple[int, str, None]:
+        assert command == f"{cmd} args >& {logfile} "
+        assert combine_output
+        assert from_dir is None
+        assert timeout is None
+        logfile.write_text("shell error\n")
+        return 1, "", None
+
+    monkeypatch.setattr(utils, "run_cmd", run_cmd)
+
+    # Act / Assert
+    with pytest.raises(CIMEError, match="FAILED, cat"):
+        runner.run_sub_or_cmd(str(cmd), "args", "missing", (), logfile=str(logfile))
+    assert logfile.read_text() == "shell error\n"
+
+
+def test_run_sub_or_cmd_missing_file(tmp_path: Path) -> None:
+    # Act / Assert: the file scan fails before invoking a shell.
+    with pytest.raises(FileNotFoundError):
+        runner.run_sub_or_cmd(str(tmp_path / "missing"), "", "missing", ())
+
+
+def test_run_sub_or_cmd_legacy_export() -> None:
+    """The legacy and core imports refer to the same implementation."""
+    assert utils.run_sub_or_cmd is runner.run_sub_or_cmd

@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from CIME.core.runner import run_sub_or_cmd
 from CIME.status import run_and_log_case_status
 from CIME.utils import (
     CESM_LIKE_MODELS,
@@ -20,7 +21,6 @@ from CIME.utils import (
     analyze_build_log,
     stringify_bool,
     get_timestamp,
-    run_sub_or_cmd,
     run_cmd,
     run_cmd_no_fail,
     get_batch_script_for_job,
