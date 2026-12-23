@@ -3,13 +3,13 @@ name: docs
 on:
   push:
     branches:
-      - master
+      - release-cesm3.0
     paths:
       - 'doc/**'
 
   pull_request:
     branches:
-      - master
+      - release-cesm3.0
     paths:
       - 'doc/**'
 
@@ -127,6 +127,6 @@ jobs:
         with:
           github_token: ${{secrets.GITHUB_TOKEN}}
           publish_dir: './_build/html'
-          destination_dir: './versions/master/html'
+          destination_dir: './versions/release-cesm3.0/html'
           user_name: 'github-actions[bot]'
           user_email: 'github-actions[bot]@users.noreply.github.com'
