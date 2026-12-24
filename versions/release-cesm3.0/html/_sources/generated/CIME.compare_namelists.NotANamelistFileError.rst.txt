@@ -1,0 +1,9 @@
+..
+  base.rst
+
+CIME.compare\_namelists.NotANamelistFileError
+=============================================
+
+.. currentmodule:: CIME.compare_namelists
+
+.. autoexception:: NotANamelistFileError
