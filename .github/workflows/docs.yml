@@ -3,13 +3,13 @@ name: docs
 on:
   push:
     branches:
-      - master
+      - release-cesm3.0
     paths:
       - 'doc/**'
 
   pull_request:
     branches:
-      - master
+      - release-cesm3.0
     paths:
       - 'doc/**'
 
@@ -121,12 +121,17 @@ jobs:
                 body: 'You can preview documentation at https://esmci.github.io/cime/branch/${{ github.event.pull_request.head.ref }}/html/index.html'
               })
             }
+      # Also publish on manual runs, so the docs can be rebuilt without a
+      # dummy commit. The ref check keeps a manual run on any other branch
+      # from overwriting this branch's published docs.
       - name: Push new docs
-        if: ${{ github.event_name == 'push' }}
+        if: |
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/release-cesm3.0'
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{secrets.GITHUB_TOKEN}}
           publish_dir: './_build/html'
-          destination_dir: './versions/master/html'
+          destination_dir: './versions/release-cesm3.0/html'
           user_name: 'github-actions[bot]'
           user_email: 'github-actions[bot]@users.noreply.github.com'

@@ -1,6 +1,10 @@
 name: Bump version
 on:
   push:
+    # Intentionally left as master on the release-cesm3.0 branch: automatic
+    # patch tags from this branch would interleave with master's tag sequence,
+    # so release tags are created manually. Pushes to master use master's copy
+    # of this file, so this trigger never fires from the release branch.
     branches:
       - master
 permissions: {}

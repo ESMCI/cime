@@ -1,26 +1,11 @@
 name: cime testing
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - 'CIME/**'
-      - 'scripts/**'
-      - 'tools/**'
-      - 'utils/**'
-      - 'docker/**'
-      - '.dockerignore'
-      - '.gitignore'
-      - '.github/workflows/testing.yml'
-      - '.pre-commit-config.yaml'
-      - 'pyproject.toml'
-      - 'setup.py'
-      - 'test-requirements.txt'
-
+  # No push trigger on this branch: the only job that runs on push is
+  # publish-image, which would overwrite master's ghcr.io/esmci/cime:latest.
   pull_request:
     branches:
-      - master
+      - release-cesm3.0
     paths:
       - 'CIME/**'
       - 'scripts/**'
@@ -78,7 +63,9 @@ jobs:
           path: /tmp/cime-image.tar.gz
           retention-days: 1
 
-  # Publish container image only on pushes to master
+  # Publish container image only on pushes to master. Inactive on the
+  # release-cesm3.0 branch, which has no push trigger (see above); kept to
+  # minimize differences from master's copy of this workflow.
   publish-image:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'push' }}
@@ -207,21 +194,12 @@ jobs:
       # allow all jobs to finish
       fail-fast: false
       matrix:
+        # E3SM is not tested on the release-cesm3.0 branch.
         model:
-          - name: "e3sm"
-            repo: E3SM-Project/e3sm
-            branch: master
           - name: "cesm"
             repo: ESCOMP/CESM
             branch: cesm3.0-alphabranch
-        driver: ["moab", "nuopc"]
-        exclude:
-          # exclude nuopc driver when running e3sm tests
-          - model: { name: "e3sm" }
-            driver: "nuopc"
-          # exclude moab driver when running cesm tests
-          - model: { name: "cesm" }
-            driver: "moab"
+        driver: ["nuopc"]
     steps:
       - name: Download image artifact
         uses: actions/download-artifact@v4
