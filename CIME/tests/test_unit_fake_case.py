@@ -64,6 +64,50 @@ class TestFakeCase(unittest.TestCase):
         ):
             fake_case.get_value("ZZTOP")
 
+    def test_get_value_comp_stubs(self):
+        fake_case = self.create_fake_case(
+            self.compiler, self.mpilib, self.debug, self.comp_interface
+        )
+
+        expected = {
+            "COMP_ATM": "satm",
+            "COMP_LND": "slnd",
+            "COMP_ICE": "sice",
+            "COMP_OCN": "socn",
+            "COMP_ROF": "srof",
+            "COMP_GLC": "sglc",
+            "COMP_WAV": "swav",
+            "COMP_ESP": "sesp",
+            "COMP_IAC": "siac",
+        }
+        for varname, stub in expected.items():
+            with self.subTest(varname=varname):
+                self.assertEqual(fake_case.get_value(varname), stub)
+
+    def test_get_value_comp_unsupported(self):
+        # A fake case is set up to return things like satm for COMP_ATM. Make sure that
+        # this only includes things it should include, and not all COMP_* values, by
+        # testing for something that should *not* be included in this mapping: COMP_CPL.
+        fake_case = self.create_fake_case(
+            self.compiler, self.mpilib, self.debug, self.comp_interface
+        )
+
+        with self.assertRaisesRegex(
+            CIMEError, "ERROR: FakeCase does not support getting value of 'COMP_CPL'"
+        ):
+            fake_case.get_value("COMP_CPL")
+
+    def test_get_value_comp_stub_overridden(self):
+        # A fake case is set up to return things like satm for COMP_ATM. Make sure that we
+        # can still override these defaults.
+        fake_case = self.create_fake_case(
+            self.compiler, self.mpilib, self.debug, self.comp_interface
+        )
+
+        fake_case.set_value("COMP_ATM", "cam")
+
+        self.assertEqual(fake_case.get_value("COMP_ATM"), "cam")
+
     def test_get_case_root(self):
         fake_case = self.create_fake_case(
             self.compiler, self.mpilib, self.debug, self.comp_interface

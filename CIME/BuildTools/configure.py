@@ -154,6 +154,21 @@ def copy_depends_files(machine_name, machines_dir, output_dir, compiler, os_name
                     safe_copy(dfile, outputdfile)
 
 
+# Component classes for which FakeCase reports a stub component (e.g., COMP_ATM ->
+# satm), so that code querying the case's components works without a real case.
+_STUB_COMPONENT_CLASSES: tuple[str, ...] = (
+    "ATM",
+    "LND",
+    "ICE",
+    "OCN",
+    "ROF",
+    "GLC",
+    "WAV",
+    "ESP",
+    "IAC",
+)
+
+
 class FakeCase(object):
     def __init__(
         self, compiler, mpilib, debug, comp_interface, threading=False, gpu_type="none"
@@ -172,6 +187,8 @@ class FakeCase(object):
             "MODEL": get_model(),
             "SRCROOT": get_src_root(),
         }
+        for comp_class in _STUB_COMPONENT_CLASSES:
+            self._vals["COMP_{}".format(comp_class)] = "s{}".format(comp_class.lower())
 
     def get_build_threaded(self):
         return self.get_value("BUILD_THREADED")
